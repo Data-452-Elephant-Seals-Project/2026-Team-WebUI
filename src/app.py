@@ -187,6 +187,7 @@ HTML_TEMPLATE = """
             }
             table {
                 width: 100%;
+                min-width:1100px;
                 border-collapse: collapse;
                 margin-top: 30px;
             }
@@ -194,10 +195,18 @@ HTML_TEMPLATE = """
                 padding: 10px;
                 border: 1px solid #555;
                 text-align: center;
+                whitespace:nowrap;
             }
             th {
                 background-color: rgba(70, 70, 70, 0.7);
                 color: #fff;
+            }
+            .table-responsive{
+                overflow-x:auto;
+            }
+            td.filename-col,th.filename-col{
+                width: 220px;
+                max-width: 220px;          
             }
             .history-panel table {
                 width: 100%;
@@ -573,22 +582,28 @@ HTML_TEMPLATE = """
                             <thead>
                                 <tr>
                                     <th>Time</th>
-                                    <th>Filename</th>
+                                    <th class="filename-col">Filename</th>
                                     <th># Seals</th>
-                                    <th>Male</th>
-                                    <th>Female</th>
+                                    <th>Adult Male</th>
+                                    <th>Adult Female</th>
                                     <th>Pup</th>
+                                    <th>Weaner</th>
+                                    <th>Juvenile</th>
+                                    
                                 </tr>
                             </thead>
                             <tbody>
                             {% for row in stats_table %}
                                 <tr>
                                     <td>{{ row.timestamp }}</td>
-                                    <td>{{ row.filename }}</td>
+                                    <td class="filename-col">{{ row.filename }}</td>
                                     <td>{{ row.seals }}</td>
-                                    <td>{{ row.male }}</td>
-                                    <td>{{ row.female }}</td>
+                                    <td>{{ row.adultmale }}</td>
+                                    <td>{{ row.adultfemale }}</td>
                                     <td>{{ row.pup }}</td>
+                                    <td>{{ row.weaner }}</td>
+                                    <td>{{ row.juvenile }}</td>
+                                    
                                 </tr>
                             {% endfor %}
                             </tbody>
@@ -660,9 +675,14 @@ def process():
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "filename": file.filename,
             "seals": stats.get("seals", 0),
-            "male": stats.get("males", 0),
-            "female": stats.get("females", 0),
-            "pup": stats.get("pups", 0)
+            "adultmale": stats.get("adultmales", 0),     #Tara's code modification
+            "adultfemale": stats.get("adultfemales", 0), #Tara's code modification
+            "pup": stats.get("pups", 0),
+
+            #Tara's code modification for age class:
+            "weaner": stats.get("weaners", 0),
+            "juvenile": stats.get("juveniles", 0),
+
         }
         stats_table.insert(0, new_stats)
 
