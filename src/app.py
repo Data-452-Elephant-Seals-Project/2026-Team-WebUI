@@ -19,11 +19,20 @@ stats_table = []
 processed_images = []
 
 # Beach-specific Roboflow inference parameters
+#BEACH_PARAMS = {
+ #   "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+ #   "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+ #   "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
+ #   "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
+#}
+
+#TARA'S Modification 3/3/2026 EVENING: changing the model version to version 23
+#the configuration that tells the system to use Roboflow model version 23
 BEACH_PARAMS = {
-    "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
-    "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
+    "AL": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LS": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LN": {"model": "23", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
+    "DC": {"model": "23", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
 }
 
 HTML_TEMPLATE = """
@@ -620,8 +629,57 @@ HTML_TEMPLATE = """
 """
 
 
+
+#Tara's Modification 3/3/2026 EVENING
+#function for just one seal box
+
+#clean class map:
+#left side: roboflow returned classification, right side UI key (in html is row.<name on site>)
+CLASS_MAP = {
+    "Adult Male": "adultmale",
+    "Adult Female": "adultfemale",
+    "Pup": "pup",
+    "Weaner": "weaner",
+    "Juvenile": "juvenile"
+}
+
+def counts_from_one_prediction(pred: dict) -> dict:
+    #pred is basically one prediction dictionary returned from roboflow with version 23 prediction
+
+    #counts by seal class for one seal
+    #out dictionary is created, intializing all counts to 0
+    out = {
+        "seals" : 0,
+        "adultmale" : 0,
+        "adultfemale" : 0,
+        "pup" : 0,
+        "weaner" : 0,
+        "juvenile" : 0
+    }
+
+
+    cls = pred.get("class") #this line grabs the class that roboflow version 23 predicted
+    key = CLASS_MAP.get(cls) #grabs predicted class map (basically translates cls prediction from json into  row.<name on site> from CLASS_MAP dictionary)
+
+    #checks to ensure that the key (row.<name on site>) exists in the class map dictionary
+    if key:
+        #full counts version
+        #out[key] = 1
+            #(pred.get("confidence"))
+        #out["seals"]  = 1
+
+        #expected counts version: computes expected counts for seal age classes by row.<name on site>
+        out[key] = pred.get("confidence") #updates the out dictionary to include the counts as the confidence threshold
+        out["seals"] = pred.get("confidence") #updates out dictionary to include total seal counts as just the confidence threshold since roboflow 23 is currently outputting only one seal
+
+    #returns the dictionary
+    return out
+
+
+
 @app.route("/", methods=["GET"])
 def index():
+
     return render_template_string(
         HTML_TEMPLATE,
         beach_params=BEACH_PARAMS,
@@ -637,14 +695,27 @@ def process():
     if not api_key:
         raise Exception("ROBOFLOW_API_KEY environment variable is not set.")
     
-    # read which beach they picked (default to first key)
+    # read which beach user picked (default to first key)
     beach = request.form.get("beach",
                 next(iter(BEACH_PARAMS.keys())))
+
+    #program looks up parameters for the beach that user selected (includes model version)
     params = BEACH_PARAMS.get(beach)
     
     rf = Roboflow(api_key=api_key)
     project = rf.workspace().project("elephant-seals-project-mark-1")
-    model = project.version(params["model"]).model
+
+    #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT
+    print("BEACH:", beach)
+    print("PARAMS:", params)
+    print("PROJECT SLUG:", "elephant-seals-project-mark-1")  # or whatever you use
+    print("MODEL VERSION REQUESTED:", params.get("model"))
+
+    #equivalent to project.version("23").model which loads version 23 of the model
+    model = project.version(params["model"]).model #last year
+
+    #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT confirming model version
+    print("USING VERSION:", params.get("model"))
 
     if "image" not in request.files:
         return "No file part", 400
@@ -661,6 +732,7 @@ def process():
             file.save(tmp)
             tmp_path = tmp.name
 
+        #process_cropped_image: returns stats (a raw dictionary)
         base_img, boxed_img, stats = process_cropped_image(tmp_path, model,
             seal_conf_lvl=params["seal_conf_lvl"],
             clump_conf_lvl=params["clump_conf_lvl"],
@@ -668,23 +740,44 @@ def process():
             two_prong_thresh=params["two-prong_threshold"]
         )
 
+        #Tara Code Modification (EVENING 3/3/26) in this chunk
+        #calls the roboflow model on the image
+        raw = model.predict(tmp_path).json()
+        #basic debug statements
+        print("RAW MODEL OUTPUT:", raw)
+        print("PREDICTIONS:", raw.get("predictions"))
+        #get the predictions list from the roboflow model:
+        preds = raw.get("predictions",[])
+        #convert predictions into counts using counts_from_one_prediction helper function
+        if preds:
+            counts = counts_from_one_prediction(preds[0]) #counts dictionary is returned with counts per age class based on ui site key
+        else:
+            counts = counts_from_one_prediction({})
+
+
+
         # Remove the temp file right away
         os.remove(tmp_path)
 
+        # Tara Code Modification (EVENING 3/3/26) in this chunk
+        #takes information from counts returned and puts it into this dictionary to be uploaded onto the site
         new_stats = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "filename": file.filename,
-            "seals": stats.get("seals", 0),
-            "adultmale": stats.get("adultmales", 0),     #Tara's code modification
-            "adultfemale": stats.get("adultfemales", 0), #Tara's code modification
-            "pup": stats.get("pups", 0),
-
-            #Tara's code modification for age class:
-            "weaner": stats.get("weaners", 0),
-            "juvenile": stats.get("juveniles", 0),
-
+            "seals": round(counts["seals"],2),
+            "adultmale": round(counts["adultmale"],2),
+            "adultfemale": round(counts["adultfemale"],2),
+            "pup": round(counts["pup"],2),
+            "weaner": round(counts["weaner"],2),
+            "juvenile": round(counts["juvenile"],2),
         }
-        stats_table.insert(0, new_stats)
+
+
+
+
+        stats_table.insert(0, new_stats) #inserts new_stats into the table on the website
+
+
 
         # without boxes
         buf = io.BytesIO()
