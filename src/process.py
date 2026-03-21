@@ -6,7 +6,64 @@ from pathlib import Path
 from collections import Counter
 import pandas as pd
 from joblib import load
+import tempfile
+import os
+import requests
+import base64
+import sys
+from datetime import datetime
+#from app import predict_with_full_confidence
 
+#Tara's Code Modification 3/12/2026: Connor Helper function to get proportions
+def predict_with_full_confidence(image_path, project_name, version):
+    #img = mpimg.imread(image_path)
+    # plt.figure(figsize=(4, 4))
+    # plt.imshow(img)
+    # plt.axis('off')
+    # plt.show()
+    api_key = os.environ.get("ROBOFLOW_API_KEY", "input_api_key")
+
+    with open(image_path, "rb") as image_file:
+        encoded_image = base64.b64encode(image_file.read()).decode("ascii")
+
+    url = f"https://classify.roboflow.com/{project_name}/{version}"
+    params = {
+        "api_key": api_key,
+        "confidence": "0.01"  # confidence threshold
+    }
+
+    print(f"--- Full Confidence Distribution ---")
+    response = requests.post(url, params=params, data=encoded_image,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+    if response.status_code != 200:
+        print(f"API Error: {response.text}")
+        return
+
+    data = response.json()
+    predictions = data.get("predictions", [])
+
+    final_scores = {
+        "young_seal": 0.0,
+        "adultmale": 0.0,
+        "adultfemale": 0.0
+    }
+
+    for pred in predictions:
+        seal_class = pred["class"]
+        confidence = pred["confidence"] #Tara's Modification to Code
+        #if seal_class in final_scores:
+        #    final_scores[seal_class] = pred["confidence"]
+        #else:
+        #    final_scores[seal_class] = pred["confidence"]
+        if seal_class == "Adult Female":
+            final_scores["adultfemale"] = confidence
+        if seal_class == "Adult Male":
+            final_scores["adultmale"] = confidence
+        if seal_class == "young_seal":
+            final_scores["young_seal"] = confidence
+
+    return final_scores
 # Get Individual Seals and Clumps
 def get_indivs_and_clumps(model, path, seal_conf_lvl, clump_conf_lvl, overlap):
     """
@@ -180,10 +237,45 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     key = Path(image_path).stem
     boxes = clump_boxes_dct[key]
 
-    # Draw boxes around individual seals in green
-    for box in seal_boxes_dct.get(key, []):
-        draw.rectangle(box, outline="white", width=4)
-        
+    #Tara's Modification: Update Site Column Counts Initialization
+    adultMale_total = 0
+    adultFemale_total = 0
+    youngSeal_total = 0
+    pup_total = 0
+    weaner_total = 0
+    juvenile_total = 0
+
+    # Draw boxes around individual seals in blue
+    for box in seal_boxes_dct.get(key, []):         #loops through every seal bounding box
+        #original: outline = "white"
+        draw.rectangle(box, outline="blue", width=8) #draws visual bounding box on image
+        x1,y1,x2,y2 = map(int, box) #Tara's Code Modification 3/12/2026: convert bounding box coordinate to integers
+        seal_crop = base_image.crop((x1,y1,x2,y2)) #Tara's Code Modification 3/12/2026: extracts cropped seal image from the mosaic
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg",delete=False) as tmp:  #Tara's Modification: temporarily saving the cropped image
+            seal_crop.save(tmp.name)
+            crop_path = tmp.name
+
+        scores = predict_with_full_confidence(crop_path,project_name="individual-classification",version="1") #Tara's Modification
+        print(f"Seal box {x1, y1, x2, y2} → {scores}")
+        sys.stdout.flush()
+        adultMale_total += scores['adultmale'] #Tara's modification
+        adultFemale_total += scores['adultfemale'] #Tara's modification
+        youngSeal_total += scores['young_seal'] #Tara's Modification
+        totalSeals = adultMale_total + adultFemale_total + youngSeal_total
+
+    stats_dictAgeClass = {
+        # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "seals": round(totalSeals,4),
+        "adultmale": round(adultMale_total,4),
+        "adultfemale": round(adultFemale_total,4),
+        "pup": 0,
+        "weaner" :0,
+        "juvenile": 0,
+        "youngseal" : round(youngSeal_total,4)
+    }
+
     # Draw clump rectangles and large labels using OpenCV
     cv_img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
     for idx, box in enumerate(boxes):
@@ -214,7 +306,8 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         # cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
         
         # Draw yellow fill
-        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
+        #Tara's code modification: excluding the yellow box titles FROM LAST YEAR for now
+        #cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
         
         # print(f"Clump {idx+1}: {count} seals")
         # sys.stdout.flush()
@@ -222,4 +315,8 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     # Convert back to PIL Image for return
     image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
-    return base_image, boxed_image, stats_dict
+    return base_image, boxed_image, stats_dictAgeClass
+
+
+
+

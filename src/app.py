@@ -3,6 +3,7 @@ import csv
 import io
 import os
 import tempfile
+import requests
 from datetime import datetime
 
 from flask import Flask, Response, render_template_string, request
@@ -19,21 +20,21 @@ stats_table = []
 processed_images = []
 
 # Beach-specific Roboflow inference parameters
-#BEACH_PARAMS = {
- #   "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
- #   "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
- #   "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
- #   "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
-#}
+BEACH_PARAMS = {
+    "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
+    "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
+}
 
 #TARA'S Modification 3/3/2026 EVENING: changing the model version to version 23
 #the configuration that tells the system to use Roboflow model version 23
-BEACH_PARAMS = {
-    "AL": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LS": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LN": {"model": "23", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
-    "DC": {"model": "23", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
-}
+#BEACH_PARAMS = {
+    #"AL": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    #"LS": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    #"LN": {"model": "23", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
+    #"DC": {"model": "23", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
+#}
 
 HTML_TEMPLATE = """
 <!doctype html>
@@ -123,9 +124,10 @@ HTML_TEMPLATE = """
             }
             .main-content {
                 display: flex;
-                justify-content: center;
+                justify-content: flex-start;
                 align-items: flex-start;
                 gap: 15px;
+                padding:0 65px
             }
             .toggle-section {
                 text-align: center;
@@ -219,6 +221,7 @@ HTML_TEMPLATE = """
             }
             .history-panel table {
                 width: 100%;
+                table-layout: fixed;
             }
             .history-panel th {
                 background-color: rgba(70, 70, 70, 0.7);
@@ -260,26 +263,28 @@ HTML_TEMPLATE = """
                 backdrop-filter: blur(10px) !important;
             }
             .glass-panel.carousel-panel {
-                flex: 0 0 50%;
-                max-width: 50%;
+                flex: 0 0 45%;
+                max-width: 45;
                 max-height: calc(100vh - 180px);
             }
 
             .glass-panel.history-panel {
-                flex: 0 0 45%;
-                max-width: 50%;
+                flex: 0 0 90%;
+                max-width: 100%;
                 margin-right: 10px;
                 max-height: calc(100vh - 180px);
             }
             .history-panel {
+                flex: 1.5;
+                min-width:700px;
                 overflow-y: auto;
+                overflow-x:auto;
             }
             .history-panel table {
                 width: auto;
             }
             .history-panel table {
                 width: 100%;
-                table-layout: fixed;
             }
             .history-panel th, .history-panel td {
                 overflow-wrap: break-word;
@@ -567,6 +572,7 @@ HTML_TEMPLATE = """
                                 <span class="visually-hidden">Next</span>
                             </button>
                         </div>
+                        <div class="filename-box"> Filename: {{ image_data[0].filename }}</div>
                     {% endif %}
                     <div class="inner-glass-bottom">
                         <div class="d-flex align-items-center gap-3">
@@ -598,6 +604,7 @@ HTML_TEMPLATE = """
                                     <th>Pup</th>
                                     <th>Weaner</th>
                                     <th>Juvenile</th>
+                                    <th>Young Seal</th>
                                     
                                 </tr>
                             </thead>
@@ -612,6 +619,7 @@ HTML_TEMPLATE = """
                                     <td>{{ row.pup }}</td>
                                     <td>{{ row.weaner }}</td>
                                     <td>{{ row.juvenile }}</td>
+                                    <td>{{ row.youngseal }}</td>
                                     
                                 </tr>
                             {% endfor %}
@@ -643,6 +651,8 @@ CLASS_MAP = {
     "Juvenile": "juvenile"
 }
 
+
+#March 4th: Version 23 Model Helper Function
 def counts_from_one_prediction(pred: dict) -> dict:
     #pred is basically one prediction dictionary returned from roboflow with version 23 prediction
 
@@ -675,6 +685,56 @@ def counts_from_one_prediction(pred: dict) -> dict:
     #returns the dictionary
     return out
 
+#March 11th Updated Helper Function:
+def predict_with_full_confidence(image_path, project_name, version):
+    #img = mpimg.imread(image_path)
+    # plt.figure(figsize=(4, 4))
+    # plt.imshow(img)
+    # plt.axis('off')
+    # plt.show()
+    api_key = os.environ.get("ROBOFLOW_API_KEY", "input_api_key")
+
+    with open(image_path, "rb") as image_file:
+        encoded_image = base64.b64encode(image_file.read()).decode("ascii")
+
+    url = f"https://classify.roboflow.com/{project_name}/{version}"
+    params = {
+        "api_key": api_key,
+        "confidence": "0.01"  # confidence threshold
+    }
+
+    print(f"--- Full Confidence Distribution ---")
+    response = requests.post(url, params=params, data=encoded_image,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+    if response.status_code != 200:
+        print(f"API Error: {response.text}")
+        return
+
+    data = response.json()
+    predictions = data.get("predictions", [])
+
+    final_scores = {
+        "young_seal": 0.0,
+        "adultmale": 0.0,
+        "adultfemale": 0.0
+    }
+
+    for pred in predictions:
+        seal_class = pred["class"]
+        confidence = pred["confidence"] #Tara's Modification to Code
+        #if seal_class in final_scores:
+        #    final_scores[seal_class] = pred["confidence"]
+        #else:
+        #    final_scores[seal_class] = pred["confidence"]
+        if seal_class == "Adult Female":
+            final_scores["adultfemale"] = confidence
+        if seal_class == "Adult Male":
+            final_scores["adultmale"] = confidence
+        if seal_class == "young_seal":
+            final_scores["young_seal"] = confidence
+
+    return final_scores
 
 
 @app.route("/", methods=["GET"])
@@ -711,7 +771,7 @@ def process():
     print("PROJECT SLUG:", "elephant-seals-project-mark-1")  # or whatever you use
     print("MODEL VERSION REQUESTED:", params.get("model"))
 
-    #equivalent to project.version("23").model which loads version 23 of the model
+    #equivalent to project.version("14 or 16").model which loads version 14 or 16 of the model depending on the beach
     model = project.version(params["model"]).model #last year
 
     #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT confirming model version
@@ -740,20 +800,49 @@ def process():
             two_prong_thresh=params["two-prong_threshold"]
         )
 
+        #Tara's code modification 3/18/2026
+        stats["filename"] = file.filename
+
+
+
         #Tara Code Modification (EVENING 3/3/26) in this chunk
         #calls the roboflow model on the image
-        raw = model.predict(tmp_path).json()
+        #raw = model.predict(tmp_path).json()
         #basic debug statements
-        print("RAW MODEL OUTPUT:", raw)
-        print("PREDICTIONS:", raw.get("predictions"))
+        #print("RAW MODEL OUTPUT:", raw)
+        #print("PREDICTIONS:", raw.get("predictions"))
         #get the predictions list from the roboflow model:
-        preds = raw.get("predictions",[])
+        #preds = raw.get("predictions",[])
         #convert predictions into counts using counts_from_one_prediction helper function
-        if preds:
-            counts = counts_from_one_prediction(preds[0]) #counts dictionary is returned with counts per age class based on ui site key
-        else:
-            counts = counts_from_one_prediction({})
+        #if preds:
+            #counts = counts_from_one_prediction(preds[0]) #counts dictionary is returned with counts per age class based on ui site key
+        #else:
+            #counts = counts_from_one_prediction({})
 
+        #Tara's Code Modification 3/11/2026
+        scores = predict_with_full_confidence(tmp_path,"individual-classification","1")
+        if scores is None:
+            scores = {
+                "adultmale" : 0.0,
+                "adultfemale" : 0.0,
+                "young_seal" : 0.0,
+            }
+        #Tara's Code Modification 3/11/2026
+        print("Scores: ", scores)
+
+
+        #Tara's Code Modification 3/11/2026
+        counts_new_stats = {
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "filename": file.filename,
+            "seals" : scores["adultmale"] + scores["adultfemale"] + scores["young_seal"],
+            "adultmale": scores["adultmale"],
+            "adultfemale": scores["adultfemale"],
+            "pup" : 0,
+            "weaner" : 0,
+            "juvenile" : 0,
+            "youngseal" : scores["young_seal"]
+        }
 
 
         # Remove the temp file right away
@@ -761,21 +850,18 @@ def process():
 
         # Tara Code Modification (EVENING 3/3/26) in this chunk
         #takes information from counts returned and puts it into this dictionary to be uploaded onto the site
-        new_stats = {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "filename": file.filename,
-            "seals": round(counts["seals"],2),
-            "adultmale": round(counts["adultmale"],2),
-            "adultfemale": round(counts["adultfemale"],2),
-            "pup": round(counts["pup"],2),
-            "weaner": round(counts["weaner"],2),
-            "juvenile": round(counts["juvenile"],2),
-        }
+        #new_stats = {
+            #"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            #"filename": file.filename,
+            #"seals": round(counts["seals"],2),
+            #"adultmale": round(counts["adultmale"],2),
+            #"adultfemale": round(counts["adultfemale"],2),
+            #"pup": round(counts["pup"],2),
+            #"weaner": round(counts["weaner"],2),
+            #"juvenile": round(counts["juvenile"],2),
+        #}
 
-
-
-
-        stats_table.insert(0, new_stats) #inserts new_stats into the table on the website
+        stats_table.insert(0, stats) #inserts stats (returned from processed cropped images) into the table on the website
 
 
 
@@ -828,3 +914,5 @@ def download():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
