@@ -27,14 +27,7 @@ BEACH_PARAMS = {
     "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
 }
 
-#TARA'S Modification 3/3/2026 EVENING: changing the model version to version 23
-#the configuration that tells the system to use Roboflow model version 23
-#BEACH_PARAMS = {
-    #"AL": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    #"LS": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    #"LN": {"model": "23", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
-    #"DC": {"model": "23", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
-#}
+
 
 HTML_TEMPLATE = """
 <!doctype html>
@@ -638,103 +631,6 @@ HTML_TEMPLATE = """
 
 
 
-#Tara's Modification 3/3/2026 EVENING
-#function for just one seal box
-
-#clean class map:
-#left side: roboflow returned classification, right side UI key (in html is row.<name on site>)
-CLASS_MAP = {
-    "Adult Male": "adultmale",
-    "Adult Female": "adultfemale",
-    "Pup": "pup",
-    "Weaner": "weaner",
-    "Juvenile": "juvenile"
-}
-
-
-#March 4th: Version 23 Model Helper Function
-def counts_from_one_prediction(pred: dict) -> dict:
-    #pred is basically one prediction dictionary returned from roboflow with version 23 prediction
-
-    #counts by seal class for one seal
-    #out dictionary is created, intializing all counts to 0
-    out = {
-        "seals" : 0,
-        "adultmale" : 0,
-        "adultfemale" : 0,
-        "pup" : 0,
-        "weaner" : 0,
-        "juvenile" : 0
-    }
-
-
-    cls = pred.get("class") #this line grabs the class that roboflow version 23 predicted
-    key = CLASS_MAP.get(cls) #grabs predicted class map (basically translates cls prediction from json into  row.<name on site> from CLASS_MAP dictionary)
-
-    #checks to ensure that the key (row.<name on site>) exists in the class map dictionary
-    if key:
-        #full counts version
-        #out[key] = 1
-            #(pred.get("confidence"))
-        #out["seals"]  = 1
-
-        #expected counts version: computes expected counts for seal age classes by row.<name on site>
-        out[key] = pred.get("confidence") #updates the out dictionary to include the counts as the confidence threshold
-        out["seals"] = pred.get("confidence") #updates out dictionary to include total seal counts as just the confidence threshold since roboflow 23 is currently outputting only one seal
-
-    #returns the dictionary
-    return out
-
-#March 11th Updated Helper Function:
-def predict_with_full_confidence(image_path, project_name, version):
-    #img = mpimg.imread(image_path)
-    # plt.figure(figsize=(4, 4))
-    # plt.imshow(img)
-    # plt.axis('off')
-    # plt.show()
-    api_key = os.environ.get("ROBOFLOW_API_KEY", "input_api_key")
-
-    with open(image_path, "rb") as image_file:
-        encoded_image = base64.b64encode(image_file.read()).decode("ascii")
-
-    url = f"https://classify.roboflow.com/{project_name}/{version}"
-    params = {
-        "api_key": api_key,
-        "confidence": "0.01"  # confidence threshold
-    }
-
-    print(f"--- Full Confidence Distribution ---")
-    response = requests.post(url, params=params, data=encoded_image,
-                             headers={"Content-Type": "application/x-www-form-urlencoded"})
-
-    if response.status_code != 200:
-        print(f"API Error: {response.text}")
-        return
-
-    data = response.json()
-    predictions = data.get("predictions", [])
-
-    final_scores = {
-        "young_seal": 0.0,
-        "adultmale": 0.0,
-        "adultfemale": 0.0
-    }
-
-    for pred in predictions:
-        seal_class = pred["class"]
-        confidence = pred["confidence"] #Tara's Modification to Code
-        #if seal_class in final_scores:
-        #    final_scores[seal_class] = pred["confidence"]
-        #else:
-        #    final_scores[seal_class] = pred["confidence"]
-        if seal_class == "Adult Female":
-            final_scores["adultfemale"] = confidence
-        if seal_class == "Adult Male":
-            final_scores["adultmale"] = confidence
-        if seal_class == "young_seal":
-            final_scores["young_seal"] = confidence
-
-    return final_scores
 
 
 @app.route("/", methods=["GET"])
@@ -803,65 +699,11 @@ def process():
         #Tara's code modification 3/18/2026
         stats["filename"] = file.filename
 
-
-
-        #Tara Code Modification (EVENING 3/3/26) in this chunk
-        #calls the roboflow model on the image
-        #raw = model.predict(tmp_path).json()
-        #basic debug statements
-        #print("RAW MODEL OUTPUT:", raw)
-        #print("PREDICTIONS:", raw.get("predictions"))
-        #get the predictions list from the roboflow model:
-        #preds = raw.get("predictions",[])
-        #convert predictions into counts using counts_from_one_prediction helper function
-        #if preds:
-            #counts = counts_from_one_prediction(preds[0]) #counts dictionary is returned with counts per age class based on ui site key
-        #else:
-            #counts = counts_from_one_prediction({})
-
-        #Tara's Code Modification 3/11/2026
-        scores = predict_with_full_confidence(tmp_path,"individual-classification","1")
-        if scores is None:
-            scores = {
-                "adultmale" : 0.0,
-                "adultfemale" : 0.0,
-                "young_seal" : 0.0,
-            }
-        #Tara's Code Modification 3/11/2026
-        print("Scores: ", scores)
-
-
-        #Tara's Code Modification 3/11/2026
-        counts_new_stats = {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "filename": file.filename,
-            "seals" : scores["adultmale"] + scores["adultfemale"] + scores["young_seal"],
-            "adultmale": scores["adultmale"],
-            "adultfemale": scores["adultfemale"],
-            "pup" : 0,
-            "weaner" : 0,
-            "juvenile" : 0,
-            "youngseal" : scores["young_seal"]
-        }
-
-
         # Remove the temp file right away
         os.remove(tmp_path)
 
-        # Tara Code Modification (EVENING 3/3/26) in this chunk
-        #takes information from counts returned and puts it into this dictionary to be uploaded onto the site
-        #new_stats = {
-            #"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            #"filename": file.filename,
-            #"seals": round(counts["seals"],2),
-            #"adultmale": round(counts["adultmale"],2),
-            #"adultfemale": round(counts["adultfemale"],2),
-            #"pup": round(counts["pup"],2),
-            #"weaner": round(counts["weaner"],2),
-            #"juvenile": round(counts["juvenile"],2),
-        #}
-
-        stats_table.insert(0, stats) #inserts stats (returned from processed cropped images) into the table on the website
+        #insert stats into table onto website
+        stats_table.insert(0, stats)
 
 
 
