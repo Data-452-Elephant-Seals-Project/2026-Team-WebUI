@@ -598,6 +598,7 @@ HTML_TEMPLATE = """
                                     <th>Weaner</th>
                                     <th>Juvenile</th>
                                     <th>Young Seal</th>
+                                    <th>Other</th>
                                     
                                 </tr>
                             </thead>
@@ -613,6 +614,7 @@ HTML_TEMPLATE = """
                                     <td>{{ row.weaner }}</td>
                                     <td>{{ row.juvenile }}</td>
                                     <td>{{ row.youngseal }}</td>
+                                    <td>{{ row.other }}</td>
                                     
                                 </tr>
                             {% endfor %}
