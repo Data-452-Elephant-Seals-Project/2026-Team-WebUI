@@ -6,7 +6,66 @@ from pathlib import Path
 from collections import Counter
 import pandas as pd
 from joblib import load
+import tempfile
+import os
+import requests
+import base64
+import sys
+from datetime import datetime
+#from app import predict_with_full_confidence
 
+#Tara's Code Modification 3/12/2026: Connor Helper function to get proportions
+def predict_with_full_confidence(image_path, project_name, version):
+    #img = mpimg.imread(image_path)
+    # plt.figure(figsize=(4, 4))
+    # plt.imshow(img)
+    # plt.axis('off')
+    # plt.show()
+    api_key = os.environ.get("ROBOFLOW_API_KEY", "input_api_key")
+
+    with open(image_path, "rb") as image_file:
+        encoded_image = base64.b64encode(image_file.read()).decode("ascii")
+
+    url = f"https://classify.roboflow.com/{project_name}/{version}"
+    params = {
+        "api_key": api_key,
+        "confidence": "0.01"  # confidence threshold
+    }
+
+    print(f"--- Full Confidence Distribution ---")
+    response = requests.post(url, params=params, data=encoded_image,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"})
+
+    if response.status_code != 200:
+        print(f"API Error: {response.text}")
+        return
+
+    data = response.json()
+    predictions = data.get("predictions", [])
+
+    final_scores = {
+        "young_seal": 0.0,
+        "adultmale": 0.0,
+        "adultfemale": 0.0,
+        "Other" : 0.0
+    }
+
+    for pred in predictions:
+        seal_class = pred["class"]
+        confidence = pred["confidence"] #Tara's Modification to Code
+        #if seal_class in final_scores:
+        #    final_scores[seal_class] = pred["confidence"]
+        #else:
+        #    final_scores[seal_class] = pred["confidence"]
+        if seal_class == "Adult Female":
+            final_scores["adultfemale"] = confidence
+        if seal_class == "Adult Male":
+            final_scores["adultmale"] = confidence
+        if seal_class == "young_seal":
+            final_scores["young_seal"] = confidence
+        if seal_class == "Other":
+            final_scores["Other"] = confidence #tara's code modification 4/4/2026
+    return final_scores
 # Get Individual Seals and Clumps
 def get_indivs_and_clumps(model, path, seal_conf_lvl, clump_conf_lvl, overlap):
     """
@@ -180,46 +239,228 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     key = Path(image_path).stem
     boxes = clump_boxes_dct[key]
 
-    # Draw boxes around individual seals in green
-    for box in seal_boxes_dct.get(key, []):
-        draw.rectangle(box, outline="white", width=4)
-        
+    # 4/6/2026: Drawing clumped yellow boxes on the mosaic first
     # Draw clump rectangles and large labels using OpenCV
     cv_img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
     for idx, box in enumerate(boxes):
         x1, y1, x2, y2 = map(int, box)
-        
+
         if counts is not None:
             # Use the count from the heuristic model
             count = counts[idx]
         else:
             count = 0
-        
+
         # Draw rectangle (thickness 4) in BGR (yellow)
-        cv2.rectangle(cv_img, (x1, y1), (x2, y2), (0,255,255), thickness=4)
-        
+        #cv2.rectangle(cv_img, (x1, y1), (x2, y2), (0, 255, 255), thickness=4) #original yellow color and thickness
+        cv2.rectangle(cv_img, (x1, y1), (x2, y2), (128, 128, 128), thickness=2) #Tara's code mod 4/6/24: grey outline for bounding box
+
         # Choose font params for large text
         font = cv2.FONT_HERSHEY_SIMPLEX
         font_scale = 2.0
         thickness = 4
-        
+
         # Determine text size
         text = str(count)
         (tw, th), baseline = cv2.getTextSize(text, font, font_scale, thickness)
-        
+
         # Position text inside the top-left corner of the box with a margin
         tx, ty = x1 + 10, y1 + th + 10
-        
+
         # Draw black outline
         # cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
-        
+
         # Draw yellow fill
-        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
-        
+        # Tara's code modification: excluding the yellow box titles FROM LAST YEAR for now
+        # cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
+
         # print(f"Clump {idx+1}: {count} seals")
         # sys.stdout.flush()
+    image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)) #tara's code mod 4/6/2026
+    draw = ImageDraw.Draw(image) #tara's code mod 4/6/2026
+
+
+    #Tara's Modification: Update Site Column Counts Initialization
+    adultMale_total = 0
+    adultFemale_total = 0
+    youngSeal_total = 0
+    pup_total = 0
+    weaner_total = 0
+    juvenile_total = 0
+    other_total = 0
+
+
+
+
+    #text font intialization here
+    # This forces a built-in font to be a specific size if the .ttf fails
+    try:
+        font_main = ImageFont.truetype("arial.ttf", 100)
+    except:
+        # If the above fails, use this to at least see SOME text
+        font_main = ImageFont.load_default(size=100)  # Only works in newer Pillow versions
+
+    #Tara's Code Modification: 4/5/2026 intializing arrays storing the centers of boxes for adult female and young seal classes on mosaic
+    af_centers = [] #Adult Female Array
+    ys_centers = [] #Young Seal Array
+
+    # Draw boxes around individual seals in blue
+    for box in seal_boxes_dct.get(key, []):         #loops through every seal bounding box
+        #original: outline = "white"
+        draw.rectangle(box, outline="blue", width=8) #draws visual bounding box on image
+        x1,y1,x2,y2 = map(int, box) #Tara's Code Modification 3/12/2026: convert bounding box coordinate to integers
+        seal_crop = base_image.crop((x1,y1,x2,y2)) #Tara's Code Modification 3/12/2026: extracts cropped seal image from the mosaic
+
+        img_w, img_h = base_image.size
+
+        with tempfile.NamedTemporaryFile(suffix=".jpg",delete=False) as tmp:  #Tara's Modification: temporarily saving the cropped image
+            seal_crop.save(tmp.name)
+            crop_path = tmp.name
+
+        scores = predict_with_full_confidence(crop_path,project_name="individual-classification",version="1") #Tara's Modification: grabbing scores (proportions of every seal class) for each individual seal box
+        #Tara's Modification 4/4/2026: Printing Scores for every seal box
+        print(f"Seal box {x1, y1, x2, y2} → {scores}")
+        #Tara's Modification 4/4/2026: finding the key (age/sex classification) with the maximum score returned by the model
+        max_ageSexClassification = max(scores, key=scores.get)
+        max_ClassificationProportion = max(scores.values())
+        if max_ClassificationProportion == 0.0:
+            max_ageSexClassification = 'Unknown'
+        print("class with maximum proportion outputted is " + max_ageSexClassification)
+
+        #Tara's Code Modification 4/5/2025 SFO Airport
+        #Calculating Center Points of the Current Seal Box
+        center_x = x1 + (x2-x1)//2
+        center_y = y1 + (y2-y1)//2
+
+        #Tara's modification 4/5/2026: Labelling every individual seal box based on Maximum Class Proportion
+        sealClass_boxLabel = ""
+        if max_ageSexClassification == "adultfemale":
+            sealClass_boxLabel = "AF"
+            af_centers.append((center_x,center_y))
+        elif max_ageSexClassification == "adultmale":
+            sealClass_boxLabel = "AM"
+        elif max_ageSexClassification == "young_seal":
+            sealClass_boxLabel = "YS"
+            ys_centers.append((center_x, center_y))
+        elif max_ageSexClassification == "Other":
+            sealClass_boxLabel = "O"
+        else:
+            sealClass_boxLabel = "U"
+        print("Seal Class Box Label:  " + sealClass_boxLabel)
+        print("X Center: " + str(center_x) + "  Y Center: " + str(center_y))
+
+
+        # Tara's Code Modification 4/5/2026: displaying the seal label text above the boxes
+        display_name = sealClass_boxLabel
+        # 2. Setup colors and visibility (avoiding red/tiny text)
+        text_main_color = (0, 0, 255)  # Red
+        text_bg_color = (0, 0, 0, 160)  # Semi-transparent Black box for contrast
+        # 3. Choose a different label font if needed (e.g., Bold)
+        current_font = font_main
+        # 4. Determine text size (needed for alignment)
+        text_box = draw.textbbox((0, 0), display_name, font=current_font)
+        text_w = text_box[2] - text_box[0]
+        text_h = text_box[3] - text_box[1]
+        # 5. --- INTENSIVE CLASH DETECTION & POSITIONING ---
+        text_margin = 15  # Space between text and seal box
+        # Initial guess: Placed ABOVE the box
+        initial_ty = y1 - (text_h + text_margin)
+        #VERTICAL CHECK:
+        # We must respect the top edge of the entire image to prevent crop-off!
+        IMAGE_PADDING_LIMIT = 30  # Pixels from top edge
+        if initial_ty < IMAGE_PADDING_LIMIT:
+            # CRASH at the top detected! Move label BELOW the box instead.
+            current_ty = y2 + text_margin
+            current_tx = x1 + (x2 - x1 - text_w) // 2  # Center horizontally
+        else:
+            # No top clash. Placement: Top, Centered
+            current_ty = initial_ty
+            current_tx = x1 + (x2 - x1 - text_w) // 2  # Center horizontally
+
+        #HORIZONTAL CHECK
+        # 1. Get image width (to prevent right-side crop off)
+        # (Assumes img_w has been initialized from base_image.size above this)
+        RIGHT_EDGE_LIMIT = img_w - 50
+
+        # 3. Prevent Left Edge crop-off (Corrects the "Initial Guess" made above)
+        if current_tx < 10:
+            current_tx = x1 + 5  # Align to left edge of box instead of centered
+
+        # 4. Prevent Right Edge crop-off (Corrects the "Initial Guess" made above)
+        if (current_tx + text_w) > RIGHT_EDGE_LIMIT:
+            current_tx = x2 - text_w - 5  # Align to right edge of box
+        # Final Position (tx, ty)
+        text_pos = (current_tx, current_ty)
+        # 6. --- CONTRASTING BACKGROUND BOX (High Visibility) ---
+        # Define a slightly larger semi-transparent box for the text to sit in
+        bg_margin = 8
+        label_bg_box = [
+            (text_pos[0] - bg_margin, text_pos[1] - bg_margin),
+            (text_pos[0] + text_w + bg_margin, text_pos[1] + text_h + bg_margin + 5)
+        ]
+        # 7. --- DRAW FINAL TEXT ---
+        draw.text(text_pos, display_name, fill=text_main_color, font=current_font)
+
+        sys.stdout.flush()
+        #cumulating total statistics by age and sex class
+        adultMale_total += scores['adultmale'] #Tara's modification
+        adultFemale_total += scores['adultfemale'] #Tara's modification
+        youngSeal_total += scores['young_seal'] #Tara's Modification
+        other_total += scores['Other'] #Tara's Modification 4/5/2026
+        totalSeals = adultMale_total + adultFemale_total + youngSeal_total
+
+    #Tara's Code Modification 4/5/2025: euclidian distance and line drawing from YS to AF
+    euclidDistance = 0.0 #initialize euclidian distance to 0.0
+    proximity_threshold = 4000 #initialize proximity threshold to 4000 (min prox threshold found was 3300)
+    for ys_pt in ys_centers: #iterate through EVERY YOUNG SEAL
+        closest_af = None #initialize closest adult female point to none
+        min_dist = 99999 #initialize minimum distance point to large value
+        for af_pt in af_centers: #iterate through every adult female
+
+            #calculate distance between YS and AF:
+            euclidDistance = ((ys_pt[0] - af_pt[0]) ** 2 + (ys_pt[1] - af_pt[1]) ** 2) ** 0.5
+
+            if euclidDistance < min_dist: #finding the AF with minimum distance to Young Seal Here
+                min_dist = euclidDistance
+                closest_af = af_pt
+
+        #prints nearest Adult Female to Young Seal
+        print(f"Young Seal at {ys_pt} | Nearest Female is {min_dist:.1f} pixels away")
+
+        #draw line if closest adult female exists and closest adult female is within the proximity threshold:
+        if closest_af and min_dist < proximity_threshold:
+            #Drawing line from Young Seal to Adult Female
+            draw.line([ys_pt, closest_af], fill=(255, 0, 0), width=10)
+
+            #calculating the mid point of the line drawn between the YS and AF
+            mid_x = (ys_pt[0] + closest_af[0]) // 2
+            mid_y = (ys_pt[1] + closest_af[1]) // 2
+
+            #displaying the euclidian distance text above the lines
+            display_distanceLabel = f"{min_dist:.1f} px"
+            draw.text((mid_x, mid_y - 80), display_distanceLabel, fill="black", font=font_main)
+
+    stats_dictAgeClass = {
+        # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
+        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "seals": round(totalSeals,4),
+        "adultmale": round(adultMale_total,4),
+        "adultfemale": round(adultFemale_total,4),
+        "pup": 0,
+        "weaner" :0,
+        "juvenile": 0,
+        "youngseal" : round(youngSeal_total,4),
+        "other": round(other_total, 4)
+    }
+
     
     # Convert back to PIL Image for return
-    image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
+    #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
-    return base_image, boxed_image, stats_dict
+    return base_image, boxed_image, stats_dictAgeClass
+
+
+
+
+
+

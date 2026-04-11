@@ -3,6 +3,7 @@ import csv
 import io
 import os
 import tempfile
+import requests
 from datetime import datetime
 
 from flask import Flask, Response, render_template_string, request
@@ -19,21 +20,14 @@ stats_table = []
 processed_images = []
 
 # Beach-specific Roboflow inference parameters
-#BEACH_PARAMS = {
- #   "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
- #   "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
- #   "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
- #   "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
-#}
-
-#TARA'S Modification 3/3/2026 EVENING: changing the model version to version 23
-#the configuration that tells the system to use Roboflow model version 23
 BEACH_PARAMS = {
-    "AL": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LS": {"model": "23", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
-    "LN": {"model": "23", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
-    "DC": {"model": "23", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
+    "AL": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LS": {"model": "14", "seal_conf_lvl": 20, "clump_conf_lvl": 40, "overlap": 20, "two-prong_threshold": 10},
+    "LN": {"model": "16", "seal_conf_lvl": 42, "clump_conf_lvl": 74, "overlap": 18, "two-prong_threshold": float("inf")},
+    "DC": {"model": "16", "seal_conf_lvl": 14, "clump_conf_lvl": 58, "overlap": 42, "two-prong_threshold": float("inf")},
 }
+
+
 
 HTML_TEMPLATE = """
 <!doctype html>
@@ -123,9 +117,10 @@ HTML_TEMPLATE = """
             }
             .main-content {
                 display: flex;
-                justify-content: center;
+                justify-content: flex-start;
                 align-items: flex-start;
                 gap: 15px;
+                padding:0 65px
             }
             .toggle-section {
                 text-align: center;
@@ -219,6 +214,7 @@ HTML_TEMPLATE = """
             }
             .history-panel table {
                 width: 100%;
+                table-layout: fixed;
             }
             .history-panel th {
                 background-color: rgba(70, 70, 70, 0.7);
@@ -260,26 +256,28 @@ HTML_TEMPLATE = """
                 backdrop-filter: blur(10px) !important;
             }
             .glass-panel.carousel-panel {
-                flex: 0 0 50%;
-                max-width: 50%;
+                flex: 0 0 45%;
+                max-width: 45;
                 max-height: calc(100vh - 180px);
             }
 
             .glass-panel.history-panel {
-                flex: 0 0 45%;
-                max-width: 50%;
+                flex: 0 0 90%;
+                max-width: 100%;
                 margin-right: 10px;
                 max-height: calc(100vh - 180px);
             }
             .history-panel {
+                flex: 1.5;
+                min-width:700px;
                 overflow-y: auto;
+                overflow-x:auto;
             }
             .history-panel table {
                 width: auto;
             }
             .history-panel table {
                 width: 100%;
-                table-layout: fixed;
             }
             .history-panel th, .history-panel td {
                 overflow-wrap: break-word;
@@ -567,6 +565,7 @@ HTML_TEMPLATE = """
                                 <span class="visually-hidden">Next</span>
                             </button>
                         </div>
+                        <div class="filename-box"> Filename: {{ image_data[0].filename }}</div>
                     {% endif %}
                     <div class="inner-glass-bottom">
                         <div class="d-flex align-items-center gap-3">
@@ -598,6 +597,8 @@ HTML_TEMPLATE = """
                                     <th>Pup</th>
                                     <th>Weaner</th>
                                     <th>Juvenile</th>
+                                    <th>Young Seal</th>
+                                    <th>Other</th>
                                     
                                 </tr>
                             </thead>
@@ -612,6 +613,8 @@ HTML_TEMPLATE = """
                                     <td>{{ row.pup }}</td>
                                     <td>{{ row.weaner }}</td>
                                     <td>{{ row.juvenile }}</td>
+                                    <td>{{ row.youngseal }}</td>
+                                    <td>{{ row.other }}</td>
                                     
                                 </tr>
                             {% endfor %}
@@ -629,51 +632,6 @@ HTML_TEMPLATE = """
 """
 
 
-
-#Tara's Modification 3/3/2026 EVENING
-#function for just one seal box
-
-#clean class map:
-#left side: roboflow returned classification, right side UI key (in html is row.<name on site>)
-CLASS_MAP = {
-    "Adult Male": "adultmale",
-    "Adult Female": "adultfemale",
-    "Pup": "pup",
-    "Weaner": "weaner",
-    "Juvenile": "juvenile"
-}
-
-def counts_from_one_prediction(pred: dict) -> dict:
-    #pred is basically one prediction dictionary returned from roboflow with version 23 prediction
-
-    #counts by seal class for one seal
-    #out dictionary is created, intializing all counts to 0
-    out = {
-        "seals" : 0,
-        "adultmale" : 0,
-        "adultfemale" : 0,
-        "pup" : 0,
-        "weaner" : 0,
-        "juvenile" : 0
-    }
-
-
-    cls = pred.get("class") #this line grabs the class that roboflow version 23 predicted
-    key = CLASS_MAP.get(cls) #grabs predicted class map (basically translates cls prediction from json into  row.<name on site> from CLASS_MAP dictionary)
-
-    #checks to ensure that the key (row.<name on site>) exists in the class map dictionary
-    if key:
-        #full counts version
-        #out[key] = 1
-            #(pred.get("confidence"))
-        #out["seals"]  = 1
-
-        #expected counts version: computes expected counts for seal age classes by row.<name on site>
-        out[key] = pred.get("confidence") #updates the out dictionary to include the counts as the confidence threshold
-        out["seals"] = pred.get("confidence") #updates out dictionary to include total seal counts as just the confidence threshold since roboflow 23 is currently outputting only one seal
-
-    #returns the dictionary
-    return out
 
 
 
@@ -711,7 +669,7 @@ def process():
     print("PROJECT SLUG:", "elephant-seals-project-mark-1")  # or whatever you use
     print("MODEL VERSION REQUESTED:", params.get("model"))
 
-    #equivalent to project.version("23").model which loads version 23 of the model
+    #equivalent to project.version("14 or 16").model which loads version 14 or 16 of the model depending on the beach
     model = project.version(params["model"]).model #last year
 
     #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT confirming model version
@@ -740,42 +698,14 @@ def process():
             two_prong_thresh=params["two-prong_threshold"]
         )
 
-        #Tara Code Modification (EVENING 3/3/26) in this chunk
-        #calls the roboflow model on the image
-        raw = model.predict(tmp_path).json()
-        #basic debug statements
-        print("RAW MODEL OUTPUT:", raw)
-        print("PREDICTIONS:", raw.get("predictions"))
-        #get the predictions list from the roboflow model:
-        preds = raw.get("predictions",[])
-        #convert predictions into counts using counts_from_one_prediction helper function
-        if preds:
-            counts = counts_from_one_prediction(preds[0]) #counts dictionary is returned with counts per age class based on ui site key
-        else:
-            counts = counts_from_one_prediction({})
-
-
+        #Tara's code modification 3/18/2026
+        stats["filename"] = file.filename
 
         # Remove the temp file right away
         os.remove(tmp_path)
 
-        # Tara Code Modification (EVENING 3/3/26) in this chunk
-        #takes information from counts returned and puts it into this dictionary to be uploaded onto the site
-        new_stats = {
-            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "filename": file.filename,
-            "seals": round(counts["seals"],2),
-            "adultmale": round(counts["adultmale"],2),
-            "adultfemale": round(counts["adultfemale"],2),
-            "pup": round(counts["pup"],2),
-            "weaner": round(counts["weaner"],2),
-            "juvenile": round(counts["juvenile"],2),
-        }
-
-
-
-
-        stats_table.insert(0, new_stats) #inserts new_stats into the table on the website
+        #insert stats into table onto website
+        stats_table.insert(0, stats)
 
 
 
@@ -828,3 +758,5 @@ def download():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
