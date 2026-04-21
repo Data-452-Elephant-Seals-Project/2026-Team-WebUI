@@ -105,3 +105,12 @@ Check out our CLI tool for model building and evaluation: [Elephant Seals CLI To
 ## 🤝 Contributing
 
 Contributions are welcome, however this project is currently not accepting pull requests. If you have suggestions or improvements, please open an issue.
+
+
+## Scripts 
+
+extracting_clumps_and_processing.ipynb - use this file for extracting individual images of clump bounding boxes. These images are organized and labelled by beach, date, and unique identifiers for each image. 
+
+image_extraction_by_beach.ipynb - This script takes a folder of beach images categorized by beach and outputs individual seal images for each beach which is output to a new folder. Additionally, a csv file is made which contains each individual seal image as observations, and a column Seal Type, where ground truth labels can be added. This allows for tagging of the individual seal image observations which can be used for testing and evaluating performance or increasing training data size for a model. 
+
+ individual_model_eval.ipynb - This script takes as input the two outputs from image_extraction_by_beach.ipynb (csv of individual beach images and labels, and folder of individual seal images). The script then connects to Roboflow and will test the desired individual seal classification models predictions against the ground truth labels provided in the csv file. 
