@@ -109,7 +109,7 @@ Contributions are welcome, however this project is currently not accepting pull 
 
 ## Scripts 
 
-extracting_clumps_and_processing.ipynb - use this file for extracting individual images of clump bounding boxes. These images are organized and labelled by beach, date, and unique identifiers for each image. 
+extracting_clumps_images.ipynb - use this file for extracting individual images of clump and individual seal bounding boxes. These images are organized and labelled by beach, date, and unique identifiers for each image. 
 
 image_extraction_by_beach.ipynb - This script takes a folder of beach images categorized by beach and outputs individual seal images for each beach which is output to a new folder. Additionally, a csv file is made which contains each individual seal image as observations, and a column Seal Type, where ground truth labels can be added. This allows for tagging of the individual seal image observations which can be used for testing and evaluating performance or increasing training data size for a model. 
 
