@@ -54,8 +54,23 @@ HTML_TEMPLATE = """
         <style>
             /* Panning wrapper */
             .img-wrapper {
-                position: relative;
-                overflow: hidden;
+                
+                /*May 3rd 2026 DISREGARD THIS*/ 
+                /*position: relative;*/
+                /*overflow: auto !important; */
+                /*max-height: 80vh; */
+                /*width: 100%; */ 
+                /*padding: 20px 40px 180px 40px !important; */
+                /*background-color: #1a1a1a; */ 
+                /*display: block; */
+                
+                /*original*/
+                position: relative; 
+                overflow: hidden; 
+                height: 100%;  
+                width: 100%;  
+                /*margin-bottom: 150px; /*add extra scroll space at the bottom of the page */ 
+                /* margin-top: 50px;  add space in case top of seal cut off*/
             }
             .img-wrapper img {
                 cursor: grab;
@@ -96,13 +111,181 @@ HTML_TEMPLATE = """
                 z-index: 0;
                 color: #fff;
             }
+            /*Tara's Code Mod 4/28/2026 */
+            .box-overlay{
+                position: absolute; 
+                background-color: transparent !important; 
+                z-index: 1000; 
+                pointer-events: all; 
+                border: none !important;
+                cursor: crosshair;     
+                
+                /*min-width: 20px;*/
+                /*min-height: 20px;*/
+                
+                transition: background-color 0.2s ease; 
+                
+                display: block; 
+                
+                /*width: auto !important; */                   
+                overflow: visible !important;      
+            }
+            div.box-overlay:hover div.tooltip{
+                /*border-color: #007bff;*/
+                background-color: rgba(0,123,255,0.25) !important;
+                /*border: 2px solid #007bff; brighter blue border on hover*/
+                z-index: 999999 !important; 
+                pointer-events: all !important; 
+            }
+            /*The Tooltip: Tara code mod 4/28/26*/
+            div.box-overlay div.tooltip{
+                /* core visibility and layering */ 
+                visibility: hidden; 
+                opacity: 0; 
+                transition: opacity 0.2s; 
+                pointer-events: none !important; 
+                z-index: 10000 !important; 
+                position: absolute; 
+                
+                
+                left: 50% !important; 
+                transform: translateX(-50%) !important; 
+                
+                bottom: auto !important; 
+                top: calc(100% + 10px) !important; 
+                
+                /*layout and styling*/ 
+                display: flex !important; 
+                flex-direction: column; 
+                width: max-content !important; /*let box expand to fit the text*/ 
+                min-width: 200px !important; /*dont let get TOO skinny*/  
+                padding: 15px 20px !important; /*increase the internal cushion*/ 
+                background-color: rgba(0,0,0,0.9) !important; /* solid Black background*/ 
+                color: white; 
+                border-radius: 8px;   
+                border: none !important; 
+                
+                align-items: stretch !important; 
+                white-space: nowrap !important; 
+            }    
+            
+             
+            
+            /*edge case: if seal is at TOP, move tooltip BELOW the box*/
+            .box-overlay.top-seal .tooltip {
+                bottom: auto !important; 
+                top: 115% !important; 
+                transform: translateX(-50%) !important; 
+            }
+            
+            /* edge case: far left? push it RIGHT */ 
+            .box-overlay[style*= "left: 0"] .tooltip, 
+            .box-overlay[style*= "left: 1"] .tooltip, 
+            .box-overlay[style*= "left: 2"] .tooltip {
+                left: 0 !important; 
+                transform: translateX(0) !important; 
+            }
+            
+            /*edge case: far right? put it LEFT */ 
+            .box-overlay[style*="left: 9"] .tooltip, 
+            .box-overlay[style*="right: 8"] .tooltip {
+                left: auto !important; 
+                right: 0 !important; 
+                transform: translateX(0) !important; 
+            }
+            
+            edge case: if seal is at the BOTTOM, ensure it stay ABOVE
+            .box-overlay.bottom-seal .tooltip {
+                bottom %120 !important;
+            }
+            
+            horizontal edge case: if seal is far left, shift tooltip right so it does not clip 
+            .box-overlay[style*="left: 0"], .box-overlay[style*="left: 1"]{
+                .tooltip {
+                    left: 0 important! 
+                    transform: translateX(0) !important; 
+                }
+            }
+            
+            .box-overlay:hover .tooltip{
+                visibility: visible !important; 
+                opacity: 1 !important;   
+                z-index: 1000000 !important;            
+            }
+            Base Position (Horizontal Safe): 
+            .tooltip.is-horizontal-safe{
+                left: 50% !important; 
+                transform: translateX(-50%); 
+            }
+            
+            Base Position (Vertical Safe):  
+            .tooltip.is-vertical-safe{
+                bottom: 110% !important /*sit ABOVE the box*/ 
+            } 
+            
+            Near left edge: tool tip shift to right of box
+            .tooltip.is-near-left{
+                left: 0 !important; 
+                transform: translateX(0) !important; 
+            }
+            
+            Near right edge: tool tip shift to left of box
+            .tooltip.is-near-right{
+                left: auto !important; 
+                right: 0 !important; 
+                transform: translateX(0) !important; 
+            } 
+            
+            tooltip near the top
+            .tooltip.is-near-top{
+                bottom: auto !important;
+                top: 110% !important; 
+            } 
+            
+            near bottom edge: tooltip stay ABOVE box  
+            .tooltip.is-near-bottom{
+            }
+            
             .container {
                 max-width: 1400px;
-                margin: 40px auto;
+                margin: 40px 0;
                 padding: 0;
                 padding-bottom: 40px;
                 background: transparent;
             }
+            /* Tara's Code Mode April 20th */
+            .image-preview-container {
+                max-height: 600px; /* prevents image from being too long */
+                overflow-y: scroll !important; /* Forces the scrollbar to be active */
+                overflow-x: auto; 
+                pointer-events: auto; /* Ensures the mouse can interact with the scrollbar */
+                position: relative; 
+                z-index: 10;  /* Lifts the container above the carousel's touch layer */
+                background: rgba(0,0,0,0.2);        
+            }
+            /* Tara's Code Mode April 20th */
+            .image-preview-container img {
+                pointer-events: none;
+                width: 100%;
+                height: auto;
+                display: block; 
+            }
+            /* Tara's Code Mode April 20th */
+            .upload-card {
+                display: flex; /* Makes the card a flex container */
+                flex-direction: column; /* Vertical stacking */
+                height: auto; /* Let the content define the overall height */
+                max-height: 90vh; /* Stops the card itself from growing off the screen */
+            }
+            /* Tara's Code Mode April 20th */
+            .controls-footer {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-top: auto; /* Pushes this div to the very bottom of the card */
+                padding-top: 15px;
+                background: rgba(0,0,0,0.05); /* Subtle distinction */
+            }       
             h1, h2, h3 {
                 text-align: center;
                 color: #fff;
@@ -228,7 +411,12 @@ HTML_TEMPLATE = """
                 margin: 20px auto;
                 display: block;
             }
-            .img-box { display: none !important; }
+            .img-box { 
+                object-fit: contain; 
+                height: 100%; 
+                width: 100%; 
+                max-width: none !important;  
+            }
             #processedCarousel.show-boxes .img-box { display: block !important; }
             #processedCarousel.show-boxes .img-no-box { display: none !important; }
             .glass-panel {
@@ -363,6 +551,21 @@ HTML_TEMPLATE = """
             .history-panel::-webkit-scrollbar-thumb:hover {
                 background: rgba(255,255,255,0.8);
             }
+            
+            .proportion-row{
+                display: flex !important; 
+                justify-content: space-between; /*push label to left, score to the right*/
+                align-items: center; 
+                width: 100%; 
+                gap: 15px; /* ensure they dont touch if name it too long */ 
+                margin-bottom: 4px; 
+            }
+            
+            .label{
+                white-space: nowrap; 
+                font-weight: 600; 
+                color: #fff;
+            }
         </style>
         <script>
             // Global pan/zoom state
@@ -484,7 +687,8 @@ HTML_TEMPLATE = """
                 isPanning = false;
                 document.body.style.cursor = '';
               }
-
+            
+                
               wrappers.forEach(wrapper => {
                 wrapper.addEventListener('mousedown', onMouseDown);
               });
@@ -514,17 +718,31 @@ HTML_TEMPLATE = """
                                       <path d="M10 4H2v16h20V6H12l-2-2z"/>
                                   </svg>
                                   <div style="font-size:1.2em; color:white; display:block; line-height:1.4;">
-                                    Drag &amp; Drop Files<br>or Click to Upload
+                                    Click to Upload File
                                   </div>
                               </label>
                               <div class="d-flex align-items-center" style="gap:1.5rem;">
                                 <div class="glass-select-wrapper">
+                                  <label style="color:white; display:block; font-size:0.8rem;">Object Detection Beach</label>
                                   <select id="beachSelect" name="beach" class="glass-select">
                                     {% for b in beach_params.keys() %}
-                                        <option value="{{ b }}">{{ b }}</option>
+                                        <option value="{{ b }}" {% if b == current_beach %}selected{% endif %}>{{ b }}</option>
                                     {% endfor %}
                                   </select>
                                 </div>
+                                
+                                <div class="glass-select-wrapper">
+                                    <label style="color:white; display:block; font-size:0.8rem;">Seal Classifier Beach</label>
+                                    <select id="classifierSelect" name="classifier_beach" class="glass-select">
+                                    
+                                        <option value="General" {% if current_classifier_beach == 'General' %}selected{% endif %}>General</option>
+                                    
+                                        {% for b in beach_params.keys() %}
+                                            <option value="{{ b }}" {% if b == current_classifier_beach %}selected{% endif %}>{{ b }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                
                                 <button type="submit" class="glass-btn">Upload</button>
                               </div>
                               <input id="imageInput" type="file" name="image" multiple required style="display:none;">
@@ -548,12 +766,30 @@ HTML_TEMPLATE = """
                             <div class="carousel-inner">
                                 {% for img in image_data %}
                                     <div class="carousel-item {% if loop.index0 == 0 %}active{% endif %}">
-                                        <div class="img-wrapper">
-                                            <img src="data:image/jpeg;base64,{{ img.no }}" class="img-no-box d-block w-100" alt="Slide {{ loop.index0 }}">
-                                            <img src="data:image/jpeg;base64,{{ img.yes }}" class="img-box d-block w-100" alt="Slide {{ loop.index0 }}">
-                                        </div>    
+                                        <div class="image-preview-container">
+                                            <p style="color: red;"> {{ seal_metadata|length }} individual boxes detected.</p>  
+                                            <div class="img-wrapper">
+                                                <img src="data:image/jpeg;base64,{{ img.no }}" class="img-no-box d-block w-100" alt="Slide">
+                                                
+                                                <img src="data:image/jpeg;base64,{{ img.yes }}" class="img-box d-none w-100" alt="Slide with Boxes">
+                                                
+                                                {% for box in seal_metadata%}
+                                                    <div class="box-overlay {% if (box.y1/img_height)*100 < 20 %}top-seal{% endif %} {% if (box.y1/img_height)*100 > 80 %}bottom-seal{% endif %}" style="left: {{ (box.x1/img_width)*100 }}%; top: {{ (box.y1/img_height)*100 }}%; width: {{ ((box.x2-box.x1)/img_width)*100 }}%; height: {{ ((box.y2-box.y1)/img_height)*100 }}%;">
+                                                        <div class="tooltip" style="display: block !important; width: 140px !important; min-width: 140px !important; background-color: rgba(0,0,0,0.95) !important; padding: 8px 12px !important; position: relative; white-space: nowrap !important; font-size: 0.55rem !important;"> 
+                                                            <div style="font-weight: bold; border-bottom: 1px solid #444; margin-bottom: 8px; width: max-content; min-width: 100%;">Class Breakdown</div>
+                                                            {% for label, score in box.scores.items() %}
+                                                                <div style="display: flex; justify-content: space-between; width: 100%; gap: 10px;">
+                                                                    <span class="label">{{ label.replace("adultmale", "adult male").replace("adultfemale", "adult female").replace('_',' ').title() }}:</span>
+                                                                    <span class="score">{{ (score*100) | round(1) }}%</span>
+                                                                </div>
+                                                            {% endfor %}
+                                                        </div>
+                                                    </div>
+                                                {% endfor %}
+                                            </div> 
+                                        </div>  
                                     </div>
-                                {% endfor %}
+                                {% endfor %}                  
                             </div>
                             <!-- Controls -->
                             <button class="carousel-control-prev" type="button" data-bs-target="#processedCarousel" data-bs-slide="prev">
@@ -654,17 +890,20 @@ def process():
         raise Exception("ROBOFLOW_API_KEY environment variable is not set.")
     
     # read which beach user picked (default to first key)
-    beach = request.form.get("beach",
+    detection_beach = request.form.get("beach",
                 next(iter(BEACH_PARAMS.keys())))
 
+    classifier_beach = request.form.get("classifier_beach",
+                                       next(iter(BEACH_PARAMS.keys())))
+
     #program looks up parameters for the beach that user selected (includes model version)
-    params = BEACH_PARAMS.get(beach)
+    params = BEACH_PARAMS.get(detection_beach)
     
     rf = Roboflow(api_key=api_key)
     project = rf.workspace().project("elephant-seals-project-mark-1")
 
     #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT
-    print("BEACH:", beach)
+    print("BEACH:", detection_beach)
     print("PARAMS:", params)
     print("PROJECT SLUG:", "elephant-seals-project-mark-1")  # or whatever you use
     print("MODEL VERSION REQUESTED:", params.get("model"))
@@ -683,6 +922,12 @@ def process():
         return "No selected file(s)", 400
 
     image_data_list = []
+
+    #Tara's code mod: intializing seal_metadata
+    seal_metadata = []
+    width = 0
+    height = 0
+
     for file in files:
         # Write file.stream to a temp file on disk
         suffix = os.path.splitext(file.filename)[1]
@@ -691,7 +936,7 @@ def process():
             tmp_path = tmp.name
 
         #process_cropped_image: returns stats (a raw dictionary)
-        base_img, boxed_img, stats = process_cropped_image(tmp_path, model,
+        base_img, boxed_img, stats, seal_metadata, width, height = process_cropped_image(tmp_path, model,
             seal_conf_lvl=params["seal_conf_lvl"],
             clump_conf_lvl=params["clump_conf_lvl"],
             overlap=params["overlap"],
@@ -732,7 +977,12 @@ def process():
         HTML_TEMPLATE,
         beach_params=BEACH_PARAMS,
         image_data=processed_images,
-        stats_table=stats_table
+        stats_table=stats_table,
+        current_beach=detection_beach,
+        current_classifier_beach=classifier_beach,
+        seal_metadata = seal_metadata,
+        img_width = width,
+        img_height = height
     )
 
 
@@ -758,5 +1008,11 @@ def download():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
+
+
+
+
 
 
