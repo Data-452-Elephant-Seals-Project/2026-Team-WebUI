@@ -12,7 +12,11 @@ import requests
 import base64
 import sys
 from datetime import datetime
+import math
 #from app import predict_with_full_confidence
+
+#Tara's Code Modification 4/12/2026: fixing big image size encounter to handle biologist mosaic images:
+Image.MAX_IMAGE_PIXELS = None
 
 #Tara's Code Modification 3/12/2026: Connor Helper function to get proportions
 def predict_with_full_confidence(image_path, project_name, version):
@@ -185,6 +189,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     """
 
     image = Image.open(image_path).convert("RGB")
+    width, height = image.size
     # Keep original image
     base_image = image.copy()
     draw = ImageDraw.Draw(image)
@@ -288,36 +293,55 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     weaner_total = 0
     juvenile_total = 0
     other_total = 0
+    totalSeals=0
 
 
 
 
     #text font intialization here
+    # Tara's Code Mod 4/12/2026: moving code to calculate the scaling BEFORE THE FOR LOOP
+    img_w, img_h = base_image.size
+    scale = max(1, int(math.sqrt(img_w // 1000)))
+
     # This forces a built-in font to be a specific size if the .ttf fails
+    dynamic_font_size = int(60 * scale)
     try:
-        font_main = ImageFont.truetype("arial.ttf", 100)
+        font_main = ImageFont.truetype("arial.ttf", dynamic_font_size)
     except:
         # If the above fails, use this to at least see SOME text
-        font_main = ImageFont.load_default(size=100)  # Only works in newer Pillow versions
+        font_main = ImageFont.load_default(size=dynamic_font_size)  # Only works in newer Pillow versions
 
     #Tara's Code Modification: 4/5/2026 intializing arrays storing the centers of boxes for adult female and young seal classes on mosaic
     af_centers = [] #Adult Female Array
     ys_centers = [] #Young Seal Array
 
+    #Tara's code mod 4/28/2026:
+    seal_metadata = []
+
     # Draw boxes around individual seals in blue
     for box in seal_boxes_dct.get(key, []):         #loops through every seal bounding box
         #original: outline = "white"
-        draw.rectangle(box, outline="blue", width=8) #draws visual bounding box on image
+        #draw.rectangle(box, outline="blue", width=8) #draws visual bounding box on image
         x1,y1,x2,y2 = map(int, box) #Tara's Code Modification 3/12/2026: convert bounding box coordinate to integers
         seal_crop = base_image.crop((x1,y1,x2,y2)) #Tara's Code Modification 3/12/2026: extracts cropped seal image from the mosaic
 
-        img_w, img_h = base_image.size
+        #img_w, img_h = base_image.size
+
+        #Tara's Code Mod 4/12/2026: Calculate a scale factor (based on standard "1000px" width)
+        #scale = max(1, img_w // 1000)
+        draw.rectangle(box, outline="blue", width=8*scale)  # 4/12/2026: code moved here ~ draws visual bounding box on image
 
         with tempfile.NamedTemporaryFile(suffix=".jpg",delete=False) as tmp:  #Tara's Modification: temporarily saving the cropped image
             seal_crop.save(tmp.name)
             crop_path = tmp.name
 
         scores = predict_with_full_confidence(crop_path,project_name="individual-classification",version="1") #Tara's Modification: grabbing scores (proportions of every seal class) for each individual seal box
+
+        #Tara's Code Mod 4/28/26
+        seal_metadata.append({"x1": x1,"y1": y1, "x2": x2,"y2": y2, "scores": scores})
+
+
+
         #Tara's Modification 4/4/2026: Printing Scores for every seal box
         print(f"Seal box {x1, y1, x2, y2} → {scores}")
         #Tara's Modification 4/4/2026: finding the key (age/sex classification) with the maximum score returned by the model
@@ -362,12 +386,12 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         text_w = text_box[2] - text_box[0]
         text_h = text_box[3] - text_box[1]
         # 5. --- INTENSIVE CLASH DETECTION & POSITIONING ---
-        text_margin = 15  # Space between text and seal box
+        text_margin = 15 * scale  # Space between text and seal box
         # Initial guess: Placed ABOVE the box
         initial_ty = y1 - (text_h + text_margin)
         #VERTICAL CHECK:
         # We must respect the top edge of the entire image to prevent crop-off!
-        IMAGE_PADDING_LIMIT = 30  # Pixels from top edge
+        IMAGE_PADDING_LIMIT = 30 * scale  # Pixels from top edge
         if initial_ty < IMAGE_PADDING_LIMIT:
             # CRASH at the top detected! Move label BELOW the box instead.
             current_ty = y2 + text_margin
@@ -380,7 +404,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         #HORIZONTAL CHECK
         # 1. Get image width (to prevent right-side crop off)
         # (Assumes img_w has been initialized from base_image.size above this)
-        RIGHT_EDGE_LIMIT = img_w - 50
+        RIGHT_EDGE_LIMIT = img_w - (50 * scale)
 
         # 3. Prevent Left Edge crop-off (Corrects the "Initial Guess" made above)
         if current_tx < 10:
@@ -393,7 +417,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         text_pos = (current_tx, current_ty)
         # 6. --- CONTRASTING BACKGROUND BOX (High Visibility) ---
         # Define a slightly larger semi-transparent box for the text to sit in
-        bg_margin = 8
+        bg_margin = 8 * scale
         label_bg_box = [
             (text_pos[0] - bg_margin, text_pos[1] - bg_margin),
             (text_pos[0] + text_w + bg_margin, text_pos[1] + text_h + bg_margin + 5)
@@ -411,7 +435,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
     #Tara's Code Modification 4/5/2025: euclidian distance and line drawing from YS to AF
     euclidDistance = 0.0 #initialize euclidian distance to 0.0
-    proximity_threshold = 4000 #initialize proximity threshold to 4000 (min prox threshold found was 3300)
+    proximity_threshold = 4000 * scale #initialize proximity threshold to 4000 (min prox threshold found was 3300)
     for ys_pt in ys_centers: #iterate through EVERY YOUNG SEAL
         closest_af = None #initialize closest adult female point to none
         min_dist = 99999 #initialize minimum distance point to large value
@@ -430,7 +454,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         #draw line if closest adult female exists and closest adult female is within the proximity threshold:
         if closest_af and min_dist < proximity_threshold:
             #Drawing line from Young Seal to Adult Female
-            draw.line([ys_pt, closest_af], fill=(255, 0, 0), width=10)
+            draw.line([ys_pt, closest_af], fill=(255, 0, 0), width=10*scale)
 
             #calculating the mid point of the line drawn between the YS and AF
             mid_x = (ys_pt[0] + closest_af[0]) // 2
@@ -438,7 +462,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
             #displaying the euclidian distance text above the lines
             display_distanceLabel = f"{min_dist:.1f} px"
-            draw.text((mid_x, mid_y - 80), display_distanceLabel, fill="black", font=font_main)
+            draw.text((mid_x, mid_y - (80*scale)), display_distanceLabel, fill="black", font=font_main)
 
     stats_dictAgeClass = {
         # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
@@ -457,7 +481,11 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     # Convert back to PIL Image for return
     #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
-    return base_image, boxed_image, stats_dictAgeClass
+    return base_image, boxed_image, stats_dictAgeClass, seal_metadata, width, height
+
+
+
+
 
 
 
