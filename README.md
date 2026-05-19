@@ -131,7 +131,7 @@ image_extraction_by_beach.ipynb - This script takes a folder of beach images cat
 * **`clump_images_test_balanced.csv`**
   * The isolated testing manifest. Contains 18 highly balanced ground-truth images that the model has never seen during training. This is strictly used by the testing notebook to generate the final accuracy percentages.
  
-* **`images/`** * Contains the raw `.jpg` and `.png` cropped bounding boxes of seal clumps. The PyTorch dataloader dynamically pulls from this folder based on the filenames listed in the CSV manifests. *(Note: This folder is intentionally excluded from the Docker build via the `.dockerignore` file).*
+* **`clump_model_train_images_LS/`** * Contains the raw `.tif` cropped bounding boxes of seal clumps for the LS beach. These images were developed using the extrqacting_clumps_images.ipynb notebook and this process can easily be replicated for any of the other beaches, assuming complete beach images are passed as input. The PyTorch dataloader dynamically pulls from this folder based on the filenames listed in the CSV manifests. *(Note: This folder is intentionally excluded from the Docker build via the `.dockerignore` file).*
 
 Augmentation Process: Given the large class imbalances that typically exist within our observed beaches, augmentations to boost training size will have to vary by class to create a balanced training set. By default, if a given class (male only, mother-pup pair, etc.) requires more than 8 augmentations, the first 8 augmentations will be achieved through rotations, and flips, and the remaining augmentations will be carried out through a combination of rotations, flips, saturation jitter, and increasing/decreasing image brightness. 
 
