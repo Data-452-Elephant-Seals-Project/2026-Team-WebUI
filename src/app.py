@@ -53,7 +53,17 @@ HTML_TEMPLATE = """
 
         <style>
             /* Panning wrapper */
+            
             .img-wrapper {
+                position: relative; 
+                width: 100%; 
+                overflow: visible !important; 
+                display: block; 
+                /*height: 700px !important; */
+                /*background-color: #1a1a1a; */
+            }
+            
+            .img-wrapper >div[style*="inline-block"] {
                 
                 /*May 3rd 2026 DISREGARD THIS*/ 
                 /*position: relative;*/
@@ -65,20 +75,53 @@ HTML_TEMPLATE = """
                 /*display: block; */
                 
                 /*original*/
-                position: relative; 
-                overflow: hidden; 
-                height: 100%;  
-                width: 100%;  
+                /*position: relative; */  
+                /*overflow: hidden; */ 
+                /*height: 100%;  */ 
+                /*width: 100%;  */ 
                 /*margin-bottom: 150px; /*add extra scroll space at the bottom of the page */ 
                 /* margin-top: 50px;  add space in case top of seal cut off*/
+                
+                /*may 8th*/ 
+                position: relative; 
+                /*overflow: auto !important; */
+                overflow-y: scroll !important; 
+                overflow-x: scroll !important; 
+                max-height: 700px; 
+                min-width: 100%; 
+                width: fit-content !important; 
+                /*padding-bottom: 150px !important; */
+                display: inline-block;
+                white-space: nowrap; 
+                
             }
+            
+            /*.img-wrapper > div[style*="inline-block"]::-webkit-scrollbar{
+                display: block !important; 
+                height: 14px !important; 
+            } */
+            
+            /*.img-wrapper > div[style*="inline-block"]::webkit-scrollbar-thumb {
+                background: #555 !important; 
+                border: 2px solid #222; 
+                border-radius: 10px;  
+            } */   
+            
             .img-wrapper img {
-                cursor: grab;
+                cursor: default;
                 user-select: none;
                 -webkit-user-drag: none;
                 transform-origin: center center;
-                will-change: transform;
-            }
+                will-change: transform; 
+                
+                /*May 8th 2026 MOD*/ 
+                display: block; 
+                /* width: auto !important; */
+                /*max-width: 100%; */
+                max-width: none !important; 
+                height: auto; 
+                /* margin-bottom: 150px !important; */
+            }   
             .img-wrapper.grabbing img {
                 cursor: grabbing;
             }
@@ -125,7 +168,12 @@ HTML_TEMPLATE = """
                 
                 transition: background-color 0.2s ease; 
                 
-                display: block; 
+                /*ORIGINAL WITH WORKING VERSION*/
+                /*display: block; /*
+                
+                /*may 8th modification*/
+                display: flex !important; 
+                justify-content: center; 
                 
                 /*width: auto !important; */                   
                 overflow: visible !important;      
@@ -145,9 +193,14 @@ HTML_TEMPLATE = """
                 transition: opacity 0.2s; 
                 pointer-events: none !important; 
                 z-index: 10000 !important; 
-                position: absolute; 
                 
+                /*ORIGINAL WITH WORKING VERSION*/
+                /*position: absolute; */
                 
+                /* MAY 8TH MOD */ 
+                position: absolute !important; 
+                
+                /*horizontal lock: centers perfectly over the seal */ 
                 left: 50% !important; 
                 transform: translateX(-50%) !important; 
                 
@@ -769,23 +822,26 @@ HTML_TEMPLATE = """
                                         <div class="image-preview-container">
                                             <p style="color: red;"> {{ seal_metadata|length }} individual boxes detected.</p>  
                                             <div class="img-wrapper">
-                                                <img src="data:image/jpeg;base64,{{ img.no }}" class="img-no-box d-block w-100" alt="Slide">
+                                                <div style = "position: relative; display: inline-block;">
+                                            
+                                                    <img src="data:image/jpeg;base64,{{ img.no }}" class="img-no-box d-block w-100" alt="Slide">
                                                 
-                                                <img src="data:image/jpeg;base64,{{ img.yes }}" class="img-box d-none w-100" alt="Slide with Boxes">
+                                                    <img src="data:image/jpeg;base64,{{ img.yes }}" class="img-box d-none w-100" alt="Slide with Boxes">
                                                 
-                                                {% for box in seal_metadata%}
-                                                    <div class="box-overlay {% if (box.y1/img_height)*100 < 20 %}top-seal{% endif %} {% if (box.y1/img_height)*100 > 80 %}bottom-seal{% endif %}" style="left: {{ (box.x1/img_width)*100 }}%; top: {{ (box.y1/img_height)*100 }}%; width: {{ ((box.x2-box.x1)/img_width)*100 }}%; height: {{ ((box.y2-box.y1)/img_height)*100 }}%;">
-                                                        <div class="tooltip" style="display: block !important; width: 140px !important; min-width: 140px !important; background-color: rgba(0,0,0,0.95) !important; padding: 8px 12px !important; position: relative; white-space: nowrap !important; font-size: 0.55rem !important;"> 
-                                                            <div style="font-weight: bold; border-bottom: 1px solid #444; margin-bottom: 8px; width: max-content; min-width: 100%;">Class Breakdown</div>
-                                                            {% for label, score in box.scores.items() %}
-                                                                <div style="display: flex; justify-content: space-between; width: 100%; gap: 10px;">
-                                                                    <span class="label">{{ label.replace("adultmale", "adult male").replace("adultfemale", "adult female").replace('_',' ').title() }}:</span>
-                                                                    <span class="score">{{ (score*100) | round(1) }}%</span>
-                                                                </div>
-                                                            {% endfor %}
+                                                    {% for box in seal_metadata%}
+                                                        <div class="box-overlay {% if (box.y1/img_height)*100 < 20 %}top-seal{% endif %} {% if (box.y1/img_height)*100 > 80 %}bottom-seal{% endif %}" style="left: {{ (box.x1/img_width)*100 }}%; top: {{ (box.y1/img_height)*100 }}%; width: {{ ((box.x2-box.x1)/img_width)*100 }}%; height: {{ ((box.y2-box.y1)/img_height)*100 }}%;">
+                                                            <div class="tooltip" style="display: block !important; width: 140px !important; min-width: 140px !important; background-color: rgba(0,0,0,0.95) !important; padding: 8px 12px !important; position: relative; white-space: nowrap !important; font-size: 0.55rem !important;"> 
+                                                                <div style="font-weight: bold; border-bottom: 1px solid #444; margin-bottom: 8px; width: max-content; min-width: 100%;">Class Breakdown</div>
+                                                                {% for label, score in box.scores.items() %}
+                                                                    <div style="display: flex; justify-content: space-between; width: 100%; gap: 10px;">
+                                                                        <span class="label">{{ label.replace("adultmale", "adult male").replace("adultfemale", "adult female").replace('_',' ').title() }}:</span>
+                                                                        <span class="score">{{ (score*100) | round(1) }}%</span>
+                                                                    </div>
+                                                                {% endfor %}
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                {% endfor %}
+                                                    {% endfor %}
+                                                </div>
                                             </div> 
                                         </div>  
                                     </div>
@@ -834,7 +890,6 @@ HTML_TEMPLATE = """
                                     <th>Weaner</th>
                                     <th>Juvenile</th>
                                     <th>Young Seal</th>
-                                    <th>Other</th>
                                     
                                 </tr>
                             </thead>
@@ -850,7 +905,7 @@ HTML_TEMPLATE = """
                                     <td>{{ row.weaner }}</td>
                                     <td>{{ row.juvenile }}</td>
                                     <td>{{ row.youngseal }}</td>
-                                    <td>{{ row.other }}</td>
+                                    
                                     
                                 </tr>
                             {% endfor %}
@@ -1008,6 +1063,7 @@ def download():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
 
 
 

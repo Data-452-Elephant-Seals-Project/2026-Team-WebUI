@@ -15,8 +15,85 @@ from datetime import datetime
 import math
 #from app import predict_with_full_confidence
 
+import torch
+import torch.nn as nn
+from torchvision import models
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision import transforms, models
+import torchvision.transforms.functional as F
+import torch.nn.functional as FF
+
 #Tara's Code Modification 4/12/2026: fixing big image size encounter to handle biologist mosaic images:
 Image.MAX_IMAGE_PIXELS = None
+
+#Tara's Code Modification 5/18/2026:
+indiv_evals_transforms = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor()
+])
+
+#Tara's Code Modification 5/18/2026:
+def load_optimized_individual_model():
+
+    #Recreate Daniel Resnet-50 Architecture Schedule
+    model = models.resnet50(weights=None) #weights=none because we are loading in our own weights
+    num_features = model.fc.in_features
+
+    #match daniel exact classification head setup
+    #out_features = 4 if daniel script outputted 4 classes
+    model.fc = nn.Linear(num_features, 3)
+
+    #Map correct computing device
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = model.to(device)
+
+    #inject daniel trained weight file
+    #copy daniel .pth file into my own folder
+    model.load_state_dict(torch.load("individual_classifier_resnet50_augmented.pth", map_location=device))
+    model.eval()
+
+    return model,device
+
+#initializing at server level
+individ_classif_model, device = load_optimized_individual_model()
+
+
+
+
+
+
+#Tara's Code Modification 5/10/2026
+class PadToSquare:
+    def __call__(self, img):
+        w, h = img.size
+        max_wh = max(w, h)
+        hp = int((max_wh - w) / 2)
+        vp = int((max_wh - h) / 2)
+        padding = (hp, vp, max_wh - w - hp, max_wh - h - vp)
+        return F.pad(img, padding, 0, 'constant')
+
+base_transform = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+])
+
+color_jitter = transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2)
+padder = PadToSquare()
+
+#Tara's Code Modification 5/10/2026: incorporating Build Proportional Clump Model Function : See ipad for notes on how this works
+def build_proportional_clump_model():
+    model = models.resnet18(weights=None) #loading in our own weights
+    num_ftrs = model.fc.in_features
+    model.fc = nn.Sequential(nn.Linear(num_ftrs,4), nn.Softmax(dim=1))
+    return model
+
+#Tara's Code Modification 5/10/2026: part of last code chunk, see ipad for notes on how this works
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+clump_classif_model = build_proportional_clump_model().to(device)
+clump_classif_model.load_state_dict(torch.load('LS_clump_proportional_model.pth', map_location=device))
+clump_classif_model.eval()
 
 #Tara's Code Modification 3/12/2026: Connor Helper function to get proportions
 def predict_with_full_confidence(image_path, project_name, version):
@@ -210,22 +287,112 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     
     clump_imgs_dct = {key: value for key, value in clump_imgs_dct.items() if len(value) >= two_prong_thresh}
 
-    # Get heuristics from the clump images
-    if clump_imgs_dct:
-        df_heur = get_heuristics(clump_imgs_dct)
-        # Load the pre-trained model to predict clump counts.
-        clump_model = load('assets/random_forest_mod1.joblib')
-        X = df_heur.drop(columns=['key'])
+    #Tara's Code Mod 5/12/26: moving the expected total count by age/sex class above so clump counts can now be incorporated
+    adultMale_total = 0
+    adultFemale_total = 0
+    youngSeal_total = 0
+    pup_total = 0
+    weaner_total = 0
+    juvenile_total = 0
+    other_total = 0
+    totalSeals = 0
 
-        df_heur['pred_y'] = clump_model.predict(X)
-        counts = df_heur['pred_y'].tolist()
+    totalIndividalExpectedSealCount = 0
+    totalClumpExpectedSealCount = 0
+
+
+
+    #Tara's Code Mod 5/10/2026:
+    #total sex age proportion classification breakdown among ALL CLUMP IN MOSAIC initialization
+    adultMale_totalCLUMP = 0
+    adultFemale_totalCLUMP = 0
+    weaner_totalCLUMP = 0
+    pup_totalCLUMP = 0
+
+
+    # Get heuristics from the clump images
+    if clump_imgs_dct:       #clump_imgs_dct is a dictionary -> pairing  key: beach image filename value: list of cropped out clump images
+        df_heur = get_heuristics(clump_imgs_dct) #gathers heuristic data on all clump images in dictionary and places it in a pandas table
+        # Load the pre-trained model to predict clump counts.
+        clump_model = load('assets/random_forest_mod1.joblib') #loads the random forests model
+        X = df_heur.drop(columns=['key'])     #X is cleaned up table: key which is beach image filename is removed so purely heuristics are stored in datatable
+
+        df_heur['pred_y'] = clump_model.predict(X)  #the random forest predicted count of seals inside every clump is stored under 'pred_y' column in heuristics table
+        counts = df_heur['pred_y'].tolist()     #converting the table of cropped seal image counts in a clump to a list: list purely only has count of seals in the clumps in mosaic
         
-        clump_sums = df_heur.groupby('key')['pred_y'].sum().to_dict()
+        clump_sums = df_heur.groupby('key')['pred_y'].sum().to_dict()  #provides subtotal value for all clumped seals in mosaic for corresponding beach file name (key)
+
+        #Tara's Code Mod 5/10/2026:
+        clump_list = clump_imgs_dct[Path(image_path).stem] #grabs list of clump images from clump image dictionary
+        for subimage in clump_list: #iterates through all clump images
+            input_tensor = base_transform(subimage).unsqueeze(0).to(device) #apply base transform to every clump image to convert to 224 x 224 size
+            with torch.no_grad():
+                proportions = clump_classif_model(input_tensor) #pass input tensor into model to get proportion for clump
+                #print(f"DEBUG - Raw Proportions Tensor: {proportions}")
+            clump_total_count = counts[clump_list.index(subimage)] #records manual count of seals in clump
+            #print(f"DEBUG - Clump Total Count: {clump_total_count}")
+
+            #raw age-sex class proportion:
+            rawPropAdultMaleInClump = proportions[0][0].item()
+            rawPropAdultFemaleInClump = proportions[0][1].item()
+            rawPropWeanerInClump = proportions[0][2].item()
+            rawPropPupInClump = proportions[0][3].item()
+            rawTotalProportionClump = rawPropAdultMaleInClump + rawPropAdultFemaleInClump + rawPropWeanerInClump + rawPropPupInClump
+
+            #multiplies %age-sex class by clump_total_count (total number of seals in clump image) and store in variable
+            propAdultMaleInClump = rawPropAdultMaleInClump * clump_total_count
+            propAdultFemaleInClump = rawPropAdultFemaleInClump * clump_total_count
+            propWeanerInClump = rawPropWeanerInClump * clump_total_count
+            propPupInClump = rawPropPupInClump * clump_total_count
+
+            # debugging: print raw classification proportion for every age-sex class for each clump image mosaic
+            print("--FULL CONFIDENCE DISTRIBUTION--")
+            print("RAW PROPORTIONS: ")
+            print(f"Raw Prop Adult Male in Clump: {rawPropAdultMaleInClump}")
+            print(f"Raw Prop Adult Female in Clump: {rawPropAdultFemaleInClump}")
+            print(f"Raw Prop Weaner in Clump: {rawPropWeanerInClump}")
+            print(f"Raw Prop Pup in Clump: {rawPropPupInClump}")
+            print(f"Raw Total Proportion in Clump: {rawTotalProportionClump}")
+            print("                                                                ")
+            #debugging: print classification proportion for every age-sex class for each clump image mosaic
+            print("EXPECTED COUNT PROPORTIONS")
+            print(f"Clump Total Count: {clump_total_count}")    #found from last year random forest model
+            print(f"--- LOGIC CHECK: Clump {clump_list.index(subimage)} total is {clump_total_count}")   #debug ensuring that total seal count in clump are matching up to drawing
+            print(f"Prop Adult Male in Clump: {propAdultMaleInClump}")
+            print(f"Prop Adult Female in Clump: {propAdultFemaleInClump}")
+            print(f"Prop Weaner in Clump: {propWeanerInClump}")
+            print(f"Prop Pup in Clump: {propPupInClump}")
+
+            print("                                                                 ")
+
+            #cumulative total for total seals in every category among ALL CLUMPS IN MOSAIC
+            adultMale_totalCLUMP += propAdultMaleInClump
+            adultFemale_totalCLUMP += propAdultFemaleInClump
+            weaner_totalCLUMP += propWeanerInClump
+            pup_totalCLUMP += propPupInClump
+
     else:
         clump_sums = {}
         counts = None
 
-    # Combine individual seal counts with clump predictions
+    totalClumpExpectedSealCount = adultMale_totalCLUMP + adultFemale_totalCLUMP + weaner_totalCLUMP + pup_totalCLUMP
+    print(f"Total Number of Seals in Clumps : {totalClumpExpectedSealCount}")
+    adultMale_total += adultMale_totalCLUMP
+    adultFemale_total += adultFemale_totalCLUMP
+    weaner_total += weaner_totalCLUMP
+    pup_total += pup_totalCLUMP
+    #totalSeals += totalClumpSeals
+
+
+    #printing total seal count by age-sex classification for CLUMPS
+    print("                                                          ")
+    print("--Clump Totals by age / sex:                              ")
+    print(f"total adult males among CLUMPS: {adultMale_totalCLUMP}")
+    print(f"total adult females among CLUMPS: {adultFemale_totalCLUMP}")
+    print(f"total weaners among CLUMPS: {weaner_totalCLUMP}")
+    print(f"total pups among CLUMPS: {pup_totalCLUMP}")
+
+    # Combine individual seal counts with clump predictions (last year)?
     final_counts = dict(Counter(ind_seals_dct) + Counter(clump_sums))
     total_seals = sum(final_counts.values())
 
@@ -257,8 +424,8 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             count = 0
 
         # Draw rectangle (thickness 4) in BGR (yellow)
-        #cv2.rectangle(cv_img, (x1, y1), (x2, y2), (0, 255, 255), thickness=4) #original yellow color and thickness
-        cv2.rectangle(cv_img, (x1, y1), (x2, y2), (128, 128, 128), thickness=2) #Tara's code mod 4/6/24: grey outline for bounding box
+        cv2.rectangle(cv_img, (x1, y1), (x2, y2), (0, 255, 255), thickness=4) #original yellow color and thickness
+        #cv2.rectangle(cv_img, (x1, y1), (x2, y2), (128, 128, 128), thickness=2) #Tara's code mod 4/6/24: grey outline for bounding box
 
         # Choose font params for large text
         font = cv2.FONT_HERSHEY_SIMPLEX
@@ -267,17 +434,18 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
         # Determine text size
         text = str(count)
+        print(f"--- DRAW CHECK: Box {idx} total is {count}")  #debug statement
         (tw, th), baseline = cv2.getTextSize(text, font, font_scale, thickness)
 
         # Position text inside the top-left corner of the box with a margin
         tx, ty = x1 + 10, y1 + th + 10
 
         # Draw black outline
-        # cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
+        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
 
         # Draw yellow fill
         # Tara's code modification: excluding the yellow box titles FROM LAST YEAR for now
-        # cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
+        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
 
         # print(f"Clump {idx+1}: {count} seals")
         # sys.stdout.flush()
@@ -286,14 +454,14 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
 
     #Tara's Modification: Update Site Column Counts Initialization
-    adultMale_total = 0
-    adultFemale_total = 0
-    youngSeal_total = 0
-    pup_total = 0
-    weaner_total = 0
-    juvenile_total = 0
-    other_total = 0
-    totalSeals=0
+    #adultMale_total = 0
+    #adultFemale_total = 0
+    #youngSeal_total = 0
+    #pup_total = 0
+    #weaner_total = 0
+    #juvenile_total = 0
+    #other_total = 0
+    #totalSeals=0
 
 
 
@@ -318,6 +486,11 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     #Tara's code mod 4/28/2026:
     seal_metadata = []
 
+    adultMaleIndiv_total = 0
+    adultFemaleIndiv_total =0
+    youngSealIndiv_total = 0
+    otherIndiv_total =0
+
     # Draw boxes around individual seals in blue
     for box in seal_boxes_dct.get(key, []):         #loops through every seal bounding box
         #original: outline = "white"
@@ -334,6 +507,28 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         with tempfile.NamedTemporaryFile(suffix=".jpg",delete=False) as tmp:  #Tara's Modification: temporarily saving the cropped image
             seal_crop.save(tmp.name)
             crop_path = tmp.name
+
+        #Tara's code mod 5/18/2026:
+        input_tensor = indiv_evals_transforms(seal_crop).unsqueeze(0).to(device)
+
+        #Tara's code mod 5/18/2026:
+        #running inference with daniels model:
+        with torch.no_grad():
+            outputs = individ_classif_model(input_tensor)
+            probabilities = FF.softmax(outputs, dim=1)
+            pure_proportions = probabilities.cpu().numpy()[0]
+            rounded_proportions = np.round(pure_proportions)
+            _, pred = torch.max(outputs, 1)
+            predicted_class_idx = pred.item()
+            print(f"---Pure Proportions: {pure_proportions} | Winner Index: {predicted_class_idx}")
+            #updating the adult female, adult male, and young seal proportion count
+            adultFemaleIndiv_total += pure_proportions[0]
+            adultMaleIndiv_total += pure_proportions[1]
+            youngSealIndiv_total += pure_proportions[2]
+
+
+            # Print the pure, raw logits and the final winning index to the terminal console
+            #print(f"--- Raw Model Outputs (Logits): {outputs.cpu().numpy()} | Winner Index: {predicted_class_idx} ---")
 
         scores = predict_with_full_confidence(crop_path,project_name="individual-classification",version="1") #Tara's Modification: grabbing scores (proportions of every seal class) for each individual seal box
 
@@ -427,11 +622,19 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
         sys.stdout.flush()
         #cumulating total statistics by age and sex class
-        adultMale_total += scores['adultmale'] #Tara's modification
-        adultFemale_total += scores['adultfemale'] #Tara's modification
-        youngSeal_total += scores['young_seal'] #Tara's Modification
-        other_total += scores['Other'] #Tara's Modification 4/5/2026
-        totalSeals = adultMale_total + adultFemale_total + youngSeal_total
+        #adultMaleIndiv_total += scores['adultmale'] #Tara's modification
+        #adultFemaleIndiv_total += scores['adultfemale'] #Tara's modification
+        #youngSealIndiv_total += scores['young_seal'] #Tara's Modification
+        #otherIndiv_total += scores['Other'] #Tara's Modification 4/5/2026
+
+    adultMale_total += adultMaleIndiv_total
+    adultFemale_total += adultFemaleIndiv_total
+    youngSeal_total += youngSealIndiv_total
+    other_total += otherIndiv_total
+
+    totalIndividalExpectedSealCount = adultMaleIndiv_total + adultFemaleIndiv_total + youngSealIndiv_total #Tara's Code Mod 5/12/2026
+    print(f"Total Count of Individual Seals: {totalIndividalExpectedSealCount}")
+    totalSeals = totalIndividalExpectedSealCount +  totalClumpExpectedSealCount      #Tara's Code Mod 5/12/26
 
     #Tara's Code Modification 4/5/2025: euclidian distance and line drawing from YS to AF
     euclidDistance = 0.0 #initialize euclidian distance to 0.0
@@ -464,17 +667,19 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             display_distanceLabel = f"{min_dist:.1f} px"
             draw.text((mid_x, mid_y - (80*scale)), display_distanceLabel, fill="black", font=font_main)
 
+    print(f" Original Total Seals:  {total_seals} ")
+
     stats_dictAgeClass = {
         # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "seals": round(totalSeals,4),
         "adultmale": round(adultMale_total,4),
         "adultfemale": round(adultFemale_total,4),
-        "pup": 0,
-        "weaner" :0,
+        "pup": round(pup_total,4),
+        "weaner" : round(weaner_total,4),
         "juvenile": 0,
         "youngseal" : round(youngSeal_total,4),
-        "other": round(other_total, 4)
+        #"other": round(other_total, 4)
     }
 
     
@@ -482,6 +687,14 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
     return base_image, boxed_image, stats_dictAgeClass, seal_metadata, width, height
+
+
+
+
+
+
+
+
 
 
 
