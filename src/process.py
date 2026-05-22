@@ -309,6 +309,8 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     weaner_totalCLUMP = 0
     pup_totalCLUMP = 0
 
+    all_clump_female_counts = []
+
 
     # Get heuristics from the clump images
     if clump_imgs_dct:       #clump_imgs_dct is a dictionary -> pairing  key: beach image filename value: list of cropped out clump images
@@ -344,6 +346,9 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             propAdultFemaleInClump = rawPropAdultFemaleInClump * clump_total_count
             propWeanerInClump = rawPropWeanerInClump * clump_total_count
             propPupInClump = rawPropPupInClump * clump_total_count
+
+            all_clump_female_counts.append(propAdultFemaleInClump)
+            print(f"SUBIMAGE Clump Expected Total Females {clump_list.index(subimage)} is : {propAdultFemaleInClump}")
 
             # debugging: print raw classification proportion for every age-sex class for each clump image mosaic
             print("--FULL CONFIDENCE DISTRIBUTION--")
@@ -411,10 +416,20 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     key = Path(image_path).stem
     boxes = clump_boxes_dct[key]
 
+    clump_metaData = []
+
     # 4/6/2026: Drawing clumped yellow boxes on the mosaic first
     # Draw clump rectangles and large labels using OpenCV
     cv_img = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+    current_female_count = 0.0
     for idx, box in enumerate(boxes):
+
+        if idx < len(all_clump_female_counts):
+            current_female_count = all_clump_female_counts[idx]
+        else:
+            current_female_count = 0.0
+
+
         x1, y1, x2, y2 = map(int, box)
 
         if counts is not None:
@@ -435,10 +450,38 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         # Determine text size
         text = str(count)
         print(f"--- DRAW CHECK: Box {idx} total is {count}")  #debug statement
+        expectedFemaleCounts = current_female_count
+        print(f"---BOX Clump Expected Female Counts {expectedFemaleCounts}")
         (tw, th), baseline = cv2.getTextSize(text, font, font_scale, thickness)
 
         # Position text inside the top-left corner of the box with a margin
         tx, ty = x1 + 10, y1 + th + 10
+
+        clump_cx = x1 + (x2-x1) // 2
+        clump_cy = y1 + (y2-y1) // 2
+
+
+        clump_metaData.append({
+            "x1" : x1,
+            "y1" : y1,
+            "x2" : x2,
+            "y2" : y2,
+            "center_x" : clump_cx,
+            "center_y" : clump_cy,
+            "expected_female_count" : expectedFemaleCounts
+        })
+
+        #clump_hover_payload = {
+           # "x1": x1,
+           # "y1": y1,
+           # "x2": x2,
+           # "y2": y2,
+           # "scores ": {
+           #     "expected_female": float(expectedFemaleCounts)
+           # }
+        #}
+
+        #seal_metadata.append(clump_hover_payload)
 
         # Draw black outline
         cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
@@ -480,8 +523,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         font_main = ImageFont.load_default(size=dynamic_font_size)  # Only works in newer Pillow versions
 
     #Tara's Code Modification: 4/5/2026 intializing arrays storing the centers of boxes for adult female and young seal classes on mosaic
-    af_centers = [] #Adult Female Array
-    ys_centers = [] #Young Seal Array
+
 
     #Tara's code mod 4/28/2026:
     seal_metadata = []
@@ -511,6 +553,10 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         #Tara's code mod 5/18/2026:
         input_tensor = indiv_evals_transforms(seal_crop).unsqueeze(0).to(device)
 
+        sealAgeSexClassNames = ["Adult Female", "Adult Male", "Young Seal"]
+        max_ageSexClassification = ""
+        sealClass_boxLabel = ""
+
         #Tara's code mod 5/18/2026:
         #running inference with daniels model:
         with torch.no_grad():
@@ -520,31 +566,51 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             rounded_proportions = np.round(pure_proportions)
             _, pred = torch.max(outputs, 1)
             predicted_class_idx = pred.item()
-            print(f"---Pure Proportions: {pure_proportions} | Winner Index: {predicted_class_idx}")
+            max_ageSexClassification = sealAgeSexClassNames[predicted_class_idx]
+            print(f"---Pure Proportions: {pure_proportions} | Maximum Age Sex Class: {max_ageSexClassification}")
             #updating the adult female, adult male, and young seal proportion count
             adultFemaleIndiv_total += pure_proportions[0]
             adultMaleIndiv_total += pure_proportions[1]
             youngSealIndiv_total += pure_proportions[2]
 
+            #Tara's Code Mod 5/21/26
+            if max_ageSexClassification == sealAgeSexClassNames[0] :
+                sealClass_boxLabel = "AF";
+            elif max_ageSexClassification == sealAgeSexClassNames[1] :
+                sealClass_boxLabel = "AM";
+            else:
+                sealClass_boxLabel = "YS";
+            print(f"New Individual Model: Seal class box label {x1, y1, x2, y2} → {sealClass_boxLabel}")
+
+
+
 
             # Print the pure, raw logits and the final winning index to the terminal console
             #print(f"--- Raw Model Outputs (Logits): {outputs.cpu().numpy()} | Winner Index: {predicted_class_idx} ---")
 
+        #tara's code mod 5/21/2026:
+        updated_scores = {'adultfemale': float(pure_proportions[0]),
+                          'adultmale':float(pure_proportions[1]),
+                          'young_seal': float(pure_proportions[2]),
+                          'other:': 0.0}
+
+        #old individual model code delete this line eventually
         scores = predict_with_full_confidence(crop_path,project_name="individual-classification",version="1") #Tara's Modification: grabbing scores (proportions of every seal class) for each individual seal box
 
         #Tara's Code Mod 4/28/26
-        seal_metadata.append({"x1": x1,"y1": y1, "x2": x2,"y2": y2, "scores": scores})
-
-
+        seal_metadata.append({"x1": x1,"y1": y1, "x2": x2,"y2": y2, "scores": updated_scores})
 
         #Tara's Modification 4/4/2026: Printing Scores for every seal box
         print(f"Seal box {x1, y1, x2, y2} → {scores}")
         #Tara's Modification 4/4/2026: finding the key (age/sex classification) with the maximum score returned by the model
-        max_ageSexClassification = max(scores, key=scores.get)
-        max_ClassificationProportion = max(scores.values())
-        if max_ClassificationProportion == 0.0:
-            max_ageSexClassification = 'Unknown'
-        print("class with maximum proportion outputted is " + max_ageSexClassification)
+        originalMax_ageSexClassification = max(scores, key=scores.get)
+        originalMax_ClassificationProportion = max(scores.values())
+        if originalMax_ClassificationProportion == 0.0:
+            originalMax_ageSexClassification = 'Unknown'
+        print("Original Individual Model: class with maximum proportion outputted is " + originalMax_ageSexClassification)
+
+
+
 
         #Tara's Code Modification 4/5/2025 SFO Airport
         #Calculating Center Points of the Current Seal Box
@@ -552,21 +618,22 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         center_y = y1 + (y2-y1)//2
 
         #Tara's modification 4/5/2026: Labelling every individual seal box based on Maximum Class Proportion
-        sealClass_boxLabel = ""
-        if max_ageSexClassification == "adultfemale":
-            sealClass_boxLabel = "AF"
-            af_centers.append((center_x,center_y))
-        elif max_ageSexClassification == "adultmale":
-            sealClass_boxLabel = "AM"
-        elif max_ageSexClassification == "young_seal":
-            sealClass_boxLabel = "YS"
-            ys_centers.append((center_x, center_y))
-        elif max_ageSexClassification == "Other":
-            sealClass_boxLabel = "O"
-        else:
-            sealClass_boxLabel = "U"
-        print("Seal Class Box Label:  " + sealClass_boxLabel)
-        print("X Center: " + str(center_x) + "  Y Center: " + str(center_y))
+
+        #if max_ageSexClassification == "adultfemale":
+            #sealClass_boxLabel = "AF"
+            #af_centers.append((center_x,center_y))
+       # elif max_ageSexClassification == "adultmale":
+            #sealClass_boxLabel = "AM"
+        #elif max_ageSexClassification == "young_seal":
+           # sealClass_boxLabel = "YS"
+            #ys_centers.append((center_x, center_y))
+        #elif max_ageSexClassification == "Other":
+            #sealClass_boxLabel = "O"
+        #else:
+            #sealClass_boxLabel = "U"
+        #print("Seal Class Box Label:  " + sealClass_boxLabel)
+        #print("X Center: " + str(center_x) + "  Y Center: " + str(center_y))
+
 
 
         # Tara's Code Modification 4/5/2026: displaying the seal label text above the boxes
@@ -636,38 +703,101 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     print(f"Total Count of Individual Seals: {totalIndividalExpectedSealCount}")
     totalSeals = totalIndividalExpectedSealCount +  totalClumpExpectedSealCount      #Tara's Code Mod 5/12/26
 
+
+    #seal_metaData and Clump_metaData are defined now
+    adultFemale_centers = []  # Adult Female Array
+    youngSeal_centers = []  # Young Seal Array
+    cx = 0.0
+    cy = 0.0
+    for box in seal_metadata:
+        scores = box['scores']
+        max_class = max(scores, key = scores.get)
+
+        if max_class == "young_seal":
+            cx = box['x1'] + (box['x2'] - box['x1']) // 2
+            cy = box['y1'] + (box['y2'] - box['y1']) // 2
+            youngSeal_centers.append({"x": cx, "y": cy})
+        elif max_class == "adultfemale":
+            cx = box['x1'] + (box['x2'] - box['x1']) // 2
+            cy = box['y1'] + (box['y2'] - box['y1']) // 2
+            adultFemale_centers.append({"x": cx, "y": cy})
+    print(f"INDIVIDUAL box ADULT FEMALE centers: {adultFemale_centers}")
+    print(f"Individual box YOUNG SEAL centers: {youngSeal_centers}")
+
+    for clumpBox in clump_metaData:
+        expectedFemaleCount = clumpBox['expected_female_count']
+        if expectedFemaleCount >= 0.75:
+            cx = clumpBox['x1'] + (clumpBox['x2'] - clumpBox['x1']) // 2
+            cy = clumpBox['y1'] + (clumpBox['y2'] -clumpBox['y1']) // 2
+            adultFemale_centers.append({"x":cx, "y":cy})
+
+    for YSCenter in youngSeal_centers:
+        ysCenterX = YSCenter["x"]
+        ysCenterY = YSCenter["y"]
+        minEuclidianDistance = 9999
+        closest_af = None
+        for AFCenter in adultFemale_centers:
+            afCenterX = AFCenter["x"]
+            afCenterY = AFCenter["y"]
+            euclidianDistance = math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2)
+            if euclidianDistance < minEuclidianDistance:
+                minEuclidianDistance = euclidianDistance
+                closest_af = AFCenter
+
+        if closest_af is not None:
+            start_point = (ysCenterX, ysCenterY)
+            end_point = (closest_af["x"], closest_af["y"])
+
+            draw.line([start_point, end_point], fill=(255, 0, 0), width=int(10*scale))
+
+            #calculating midpoints for text label center over line
+            mid_x = (ysCenterX + closest_af["x"]) // 2
+            mid_y = (ysCenterY + closest_af["y"]) // 2
+
+            #displaying distance label over the line:
+            display_distanceLabel = f"{minEuclidianDistance:.1f} px"
+            draw.text(xy=(mid_x,mid_y-int(80*scale)), text=display_distanceLabel, fill="black", font=font_main)
+
+
+
+
+
+
+
+
+
     #Tara's Code Modification 4/5/2025: euclidian distance and line drawing from YS to AF
-    euclidDistance = 0.0 #initialize euclidian distance to 0.0
-    proximity_threshold = 4000 * scale #initialize proximity threshold to 4000 (min prox threshold found was 3300)
-    for ys_pt in ys_centers: #iterate through EVERY YOUNG SEAL
-        closest_af = None #initialize closest adult female point to none
-        min_dist = 99999 #initialize minimum distance point to large value
-        for af_pt in af_centers: #iterate through every adult female
+    #euclidDistance = 0.0 #initialize euclidian distance to 0.0
+    #proximity_threshold = 4000 * scale #initialize proximity threshold to 4000 (min prox threshold found was 3300)
+    #for ys_pt in ys_centers: #iterate through EVERY YOUNG SEAL
+        #closest_af = None #initialize closest adult female point to none
+        #min_dist = 99999 #initialize minimum distance point to large value
+        #for af_pt in af_centers: #iterate through every adult female
 
             #calculate distance between YS and AF:
-            euclidDistance = ((ys_pt[0] - af_pt[0]) ** 2 + (ys_pt[1] - af_pt[1]) ** 2) ** 0.5
+            #euclidDistance = ((ys_pt[0] - af_pt[0]) ** 2 + (ys_pt[1] - af_pt[1]) ** 2) ** 0.5
 
-            if euclidDistance < min_dist: #finding the AF with minimum distance to Young Seal Here
-                min_dist = euclidDistance
-                closest_af = af_pt
+            #if euclidDistance < min_dist: #finding the AF with minimum distance to Young Seal Here
+                #min_dist = euclidDistance
+                #closest_af = af_pt
 
         #prints nearest Adult Female to Young Seal
-        print(f"Young Seal at {ys_pt} | Nearest Female is {min_dist:.1f} pixels away")
+        #print(f"Young Seal at {ys_pt} | Nearest Female is {min_dist:.1f} pixels away")
 
         #draw line if closest adult female exists and closest adult female is within the proximity threshold:
-        if closest_af and min_dist < proximity_threshold:
+        #if closest_af and min_dist < proximity_threshold:
             #Drawing line from Young Seal to Adult Female
-            draw.line([ys_pt, closest_af], fill=(255, 0, 0), width=10*scale)
+            #draw.line([ys_pt, closest_af], fill=(255, 0, 0), width=10*scale)
 
             #calculating the mid point of the line drawn between the YS and AF
-            mid_x = (ys_pt[0] + closest_af[0]) // 2
-            mid_y = (ys_pt[1] + closest_af[1]) // 2
+            #mid_x = (ys_pt[0] + closest_af[0]) // 2
+            #mid_y = (ys_pt[1] + closest_af[1]) // 2
 
             #displaying the euclidian distance text above the lines
-            display_distanceLabel = f"{min_dist:.1f} px"
-            draw.text((mid_x, mid_y - (80*scale)), display_distanceLabel, fill="black", font=font_main)
+            #display_distanceLabel = f"{min_dist:.1f} px"
+            #draw.text((mid_x, mid_y - (80*scale)), display_distanceLabel, fill="black", font=font_main)
 
-    print(f" Original Total Seals:  {total_seals} ")
+    #print(f" Original Total Seals:  {total_seals} ")
 
     stats_dictAgeClass = {
         # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
@@ -687,6 +817,10 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
     return base_image, boxed_image, stats_dictAgeClass, seal_metadata, width, height
+
+
+
+
 
 
 
