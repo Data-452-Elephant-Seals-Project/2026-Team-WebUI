@@ -820,7 +820,7 @@ HTML_TEMPLATE = """
                                 {% for img in image_data %}
                                     <div class="carousel-item {% if loop.index0 == 0 %}active{% endif %}">
                                         <div class="image-preview-container">
-                                            <p style="color: red;"> {{ seal_metadata|length }} individual boxes detected.</p>  
+                                           <!-- <p style="color: red;"> {{ seal_metadata|length }} individual boxes detected.</p> -->
                                             <div class="img-wrapper">
                                                 <div style = "position: relative; display: inline-block;">
                                             
@@ -857,7 +857,7 @@ HTML_TEMPLATE = """
                                 <span class="visually-hidden">Next</span>
                             </button>
                         </div>
-                        <div class="filename-box"> Filename: {{ image_data[0].filename }}</div>
+                        <!-- <div class="filename-box"> Filename: {{ image_data[0].filename }}</div> --> 
                     {% endif %}
                     <div class="inner-glass-bottom">
                         <div class="d-flex align-items-center gap-3">
@@ -889,7 +889,7 @@ HTML_TEMPLATE = """
                                     <th>Pup</th>
                                     <th>Weaner</th>
                                     <th>Juvenile</th>
-                                    <th>Young Seal</th>
+                                
                                     
                                 </tr>
                             </thead>
@@ -904,7 +904,7 @@ HTML_TEMPLATE = """
                                     <td>{{ row.pup }}</td>
                                     <td>{{ row.weaner }}</td>
                                     <td>{{ row.juvenile }}</td>
-                                    <td>{{ row.youngseal }}</td>
+                                    
                                     
                                     
                                 </tr>

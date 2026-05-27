@@ -530,6 +530,8 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
 
     adultMaleIndiv_total = 0
     adultFemaleIndiv_total =0
+    pup_Indiv_total = 0
+    weaner_Indiv_total = 0
     youngSealIndiv_total = 0
     otherIndiv_total =0
 
@@ -571,7 +573,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             #updating the adult female, adult male, and young seal proportion count
             adultFemaleIndiv_total += pure_proportions[0]
             adultMaleIndiv_total += pure_proportions[1]
-            youngSealIndiv_total += pure_proportions[2]
+            #youngSealIndiv_total += pure_proportions[2]
 
             #Tara's Code Mod 5/21/26
             if max_ageSexClassification == sealAgeSexClassNames[0] :
@@ -709,6 +711,9 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     youngSeal_centers = []  # Young Seal Array
     cx = 0.0
     cy = 0.0
+
+    distance_threshold = 200.0
+
     for box in seal_metadata:
         scores = box['scores']
         max_class = max(scores, key = scores.get)
@@ -731,6 +736,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             cy = clumpBox['y1'] + (clumpBox['y2'] -clumpBox['y1']) // 2
             adultFemale_centers.append({"x":cx, "y":cy})
 
+    assigned_label = ""
     for YSCenter in youngSeal_centers:
         ysCenterX = YSCenter["x"]
         ysCenterY = YSCenter["y"]
@@ -745,6 +751,19 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
                 closest_af = AFCenter
 
         if closest_af is not None:
+            #minEuclidianDistance = round(math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2), 2)
+            print(
+                f"DEBUG: Distance calculated is {minEuclidianDistance} (Type: {type(minEuclidianDistance)}). Threshold is {distance_threshold}")
+            if minEuclidianDistance <= distance_threshold:
+                assigned_label = "Pup"
+                pup_Indiv_total += 1
+                pup_total += 1
+                print("classified as pup")
+            else:
+                assigned_label = "Weaner"
+                weaner_Indiv_total += 1
+                weaner_total += 1
+                print("classified as weaner")
             start_point = (ysCenterX, ysCenterY)
             end_point = (closest_af["x"], closest_af["y"])
 
@@ -757,6 +776,15 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             #displaying distance label over the line:
             display_distanceLabel = f"{minEuclidianDistance:.1f} px"
             draw.text(xy=(mid_x,mid_y-int(80*scale)), text=display_distanceLabel, fill="black", font=font_main)
+    pupAndweanerTotal = pup_Indiv_total + weaner_Indiv_total
+    #totalIndividalExpectedSealCount += pupAndweanerTotal
+    #totalSeals = totalIndividalExpectedSealCount + totalClumpExpectedSealCount
+    totalSeals += pupAndweanerTotal
+
+
+
+
+
 
 
 
@@ -802,14 +830,14 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     stats_dictAgeClass = {
         # "clumps": clump_sums.get(Path(temp_image_path).stem, 0),
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "seals": round(totalSeals,4),
-        "adultmale": round(adultMale_total,4),
-        "adultfemale": round(adultFemale_total,4),
-        "pup": round(pup_total,4),
-        "weaner" : round(weaner_total,4),
+        "seals": round(totalSeals,2),
+        "adultmale": round(adultMale_total,2),
+        "adultfemale": round(adultFemale_total,2),
+        "pup": round(pup_total,2),
+        "weaner" : round(weaner_total,2),
         "juvenile": 0,
-        "youngseal" : round(youngSeal_total,4),
-        #"other": round(other_total, 4)
+        "youngseal" : round(youngSeal_total,2),
+        #"other": round(other_total, 2)
     }
 
     
@@ -817,6 +845,7 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
     return base_image, boxed_image, stats_dictAgeClass, seal_metadata, width, height
+
 
 
 
