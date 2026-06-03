@@ -180,6 +180,7 @@ HTML_TEMPLATE = """
             }
             div.box-overlay:hover div.tooltip{
                 /*border-color: #007bff;*/
+                display: block !important; 
                 background-color: rgba(0,123,255,0.25) !important;
                 /*border: 2px solid #007bff; brighter blue border on hover*/
                 z-index: 999999 !important; 
@@ -841,6 +842,19 @@ HTML_TEMPLATE = """
                                                             </div>
                                                         </div>
                                                     {% endfor %}
+                                                    {% for box in clump_metaData%}
+                                                        <div class="box-overlay"
+                                                            style="left: {{ (box.x1/img_width)*100 }}%; top: {{ (box.y1/img_height)*100 }}%; width: {{ ((box.x2-box.x1)/img_width)*100 }}%; height: {{ ((box.y2-box.y1)/img_height)*100 }}%; border: 2px dashed #ffcc00; position: absolute;">
+                                                            
+                                                            <div class="tooltip" style="position: absolute; display: none; width: 220px !important; min-width: 220px !important; background-color: rgba(0,0,0,0.95) !important; color: #fff !important; padding: 12px !important; border-radius: 6px !important; box-shadow: 0 4px 15px rgba(0,0,0,0.5); top: 105%; left: 0; z-index: 999999; font-family: sans-serif; box-sizing: border-box;">
+                                                                <div style="font-weight: bold; font-size: 0.75rem !important; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #444; margin-bottom: 8px; padding-bottom: 4px; color: #ffcc00 !important; width: 100%;">Clump Data Summary</div>
+                                                                <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; font-size: 0.7rem !important;">
+                                                                    <span class="label">Expected Female Count:</span>
+                                                                    <span class="score">{{ (box.expected_female_count) | round(3) }}</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    {% endfor %}
                                                 </div>
                                             </div> 
                                         </div>  
@@ -980,6 +994,7 @@ def process():
 
     #Tara's code mod: intializing seal_metadata
     seal_metadata = []
+    clump_metaData = []
     width = 0
     height = 0
 
@@ -991,7 +1006,7 @@ def process():
             tmp_path = tmp.name
 
         #process_cropped_image: returns stats (a raw dictionary)
-        base_img, boxed_img, stats, seal_metadata, width, height = process_cropped_image(tmp_path, model,
+        base_img, boxed_img, stats, seal_metadata, clump_metaData, width, height = process_cropped_image(tmp_path, model,
             seal_conf_lvl=params["seal_conf_lvl"],
             clump_conf_lvl=params["clump_conf_lvl"],
             overlap=params["overlap"],
@@ -1036,6 +1051,7 @@ def process():
         current_beach=detection_beach,
         current_classifier_beach=classifier_beach,
         seal_metadata = seal_metadata,
+        clump_metaData=clump_metaData,
         img_width = width,
         img_height = height
     )

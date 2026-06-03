@@ -484,11 +484,11 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         #seal_metadata.append(clump_hover_payload)
 
         # Draw black outline
-        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
+        #cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,0,0), thickness+2, cv2.LINE_AA)
 
         # Draw yellow fill
         # Tara's code modification: excluding the yellow box titles FROM LAST YEAR for now
-        cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
+        #cv2.putText(cv_img, text, (tx, ty), font, font_scale, (0,255,255), thickness, cv2.LINE_AA)
 
         # print(f"Clump {idx+1}: {count} seals")
         # sys.stdout.flush()
@@ -605,11 +605,11 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
         #Tara's Modification 4/4/2026: Printing Scores for every seal box
         print(f"Seal box {x1, y1, x2, y2} → {scores}")
         #Tara's Modification 4/4/2026: finding the key (age/sex classification) with the maximum score returned by the model
-        originalMax_ageSexClassification = max(scores, key=scores.get)
-        originalMax_ClassificationProportion = max(scores.values())
-        if originalMax_ClassificationProportion == 0.0:
-            originalMax_ageSexClassification = 'Unknown'
-        print("Original Individual Model: class with maximum proportion outputted is " + originalMax_ageSexClassification)
+        #originalMax_ageSexClassification = max(scores, key=scores.get)
+        #originalMax_ClassificationProportion = max(scores.values())
+        #if originalMax_ClassificationProportion == 0.0:
+        #    originalMax_ageSexClassification = 'Unknown'
+        #print("Original Individual Model: class with maximum proportion outputted is " + originalMax_ageSexClassification)
 
 
 
@@ -712,9 +712,20 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     cx = 0.0
     cy = 0.0
 
-    distance_threshold = 200.0
+    #6/2/2026: Tara's Code Mod for Edges
+    adultFemale_FourPoints = []
+    youngSeal_FourPoints = []
+
+    distance_threshold = 185.0
 
     for box in seal_metadata:
+
+        #6/2/26 Tara's Code Mod
+        x1 = box['x1']
+        x2 = box['x2']
+        y1 = box['y1']
+        y2 = box['y2']
+
         scores = box['scores']
         max_class = max(scores, key = scores.get)
 
@@ -722,39 +733,122 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
             cx = box['x1'] + (box['x2'] - box['x1']) // 2
             cy = box['y1'] + (box['y2'] - box['y1']) // 2
             youngSeal_centers.append({"x": cx, "y": cy})
+
+            youngSeal_FourPoints.append({"x1": x1, "x2": x2, "y1": y1, "y2": y2})
         elif max_class == "adultfemale":
             cx = box['x1'] + (box['x2'] - box['x1']) // 2
             cy = box['y1'] + (box['y2'] - box['y1']) // 2
             adultFemale_centers.append({"x": cx, "y": cy})
-    print(f"INDIVIDUAL box ADULT FEMALE centers: {adultFemale_centers}")
-    print(f"Individual box YOUNG SEAL centers: {youngSeal_centers}")
+
+            adultFemale_FourPoints.append({"x1": x1, "x2": x2, "y1": y1, "y2": y2})
+    #print(f"INDIVIDUAL box ADULT FEMALE centers: {adultFemale_centers}")
+    #print(f"Individual box YOUNG SEAL centers: {youngSeal_centers}")
+
+
+
 
     for clumpBox in clump_metaData:
+        clumpX1 = clumpBox['x1']
+        clumpX2 = clumpBox['x2']
+        clumpY1 = clumpBox['y1']
+        clumpY2 = clumpBox['y2']
         expectedFemaleCount = clumpBox['expected_female_count']
         if expectedFemaleCount >= 0.75:
             cx = clumpBox['x1'] + (clumpBox['x2'] - clumpBox['x1']) // 2
             cy = clumpBox['y1'] + (clumpBox['y2'] -clumpBox['y1']) // 2
             adultFemale_centers.append({"x":cx, "y":cy})
 
-    assigned_label = ""
-    for YSCenter in youngSeal_centers:
-        ysCenterX = YSCenter["x"]
-        ysCenterY = YSCenter["y"]
-        minEuclidianDistance = 9999
-        closest_af = None
-        for AFCenter in adultFemale_centers:
-            afCenterX = AFCenter["x"]
-            afCenterY = AFCenter["y"]
-            euclidianDistance = math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2)
-            if euclidianDistance < minEuclidianDistance:
-                minEuclidianDistance = euclidianDistance
-                closest_af = AFCenter
+            adultFemale_FourPoints.append({"x1": clumpX1, "x2": clumpX2, "y1": clumpY1, "y2": clumpY2})
 
-        if closest_af is not None:
-            #minEuclidianDistance = round(math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2), 2)
-            print(
-                f"DEBUG: Distance calculated is {minEuclidianDistance} (Type: {type(minEuclidianDistance)}). Threshold is {distance_threshold}")
-            if minEuclidianDistance <= distance_threshold:
+    print(f"ADULT FEMALE 4 Points: {adultFemale_FourPoints}")
+    print(f"INDIVIDUAL box Young Seal 4 Points: {youngSeal_FourPoints}")
+
+    #Tara's Code Mod 6/2/26 Edge Distance Computation:
+    assigned_label = ""
+    for YSBox in youngSeal_FourPoints:
+
+        #initializing start and end points for the young seal line:
+        best_start = (0,0)
+        best_end = (0,0)
+
+        ys_x1 = YSBox["x1"]
+        ys_x2 = YSBox["x2"]
+        ys_y1 = YSBox["y1"]
+        ys_y2 = YSBox["y2"]
+        minPythagoreanDistance = 9999
+        closest_afBox = None
+
+        for AFBox in adultFemale_FourPoints:
+            af_x1 = AFBox["x1"]
+            af_x2 = AFBox["x2"]
+            af_y1 = AFBox["y1"]
+            af_y2 = AFBox["y2"]
+
+
+            max_x1 = max(ys_x1, af_x1)
+            min_x2 = min(ys_x2, af_x2)
+            xDiff = max_x1 - min_x2
+            deltaX = max(0,xDiff)
+
+            max_y1 = max(ys_y1, af_y1)
+            min_y2 = min(ys_y2, af_y2)
+            yDiff = max_y1 - min_y2
+            deltaY = max(0,yDiff)
+
+
+            pythagoreanDistance = ((deltaX**2) + (deltaY**2)) ** 0.5
+            if pythagoreanDistance < minPythagoreanDistance:
+                minPythagoreanDistance = pythagoreanDistance
+                closest_afBox = AFBox
+
+                #finding center points of the lines
+                ys_cx = (ys_x1 + ys_x2) // 2
+                ys_cy = (ys_y1 + ys_y2) // 2
+
+                #finding closest x coordinate of each box
+                line_start_x = max(ys_x1, min(ys_cx, ys_x2))
+                line_end_x = max(af_x1, min(ys_cx, af_x2))
+
+                if ys_x2 < af_x1:  #pup is LEFT of the mother
+                    line_start_x, line_end_x = ys_x2, af_x1
+                elif af_x2 < ys_x1: #pup is to the RIGHT of the mother
+                    line_start_x, line_end_x = ys_x1, af_x2
+
+                #finding closest y coordinate of each box
+                line_start_y = max(ys_y1, min(ys_cy, ys_y2))
+                line_end_y = max(af_y1, min(ys_cy, af_y2))
+
+                if ys_y2 < af_y1: #pup is completely above the mother
+                    line_start_y, line_end_y = ys_y2, af_y1
+                elif af_y2 < ys_y1: #pup is completely BELOW the mother
+                    line_start_y, line_end_y = ys_y1, af_y2
+
+                best_start = (int(line_start_x), int(line_start_y)) #start point
+                best_end = (int(line_end_x), int(line_end_y))    #end point
+
+                #calculating the midpoint of the lines
+                #mid_x = (start_point[0] + end_point[0]) // 2
+                #mid_y = (start_point[1] + end_point[1]) // 2
+
+
+
+
+        if closest_afBox is not None:
+            print(f"Closest Pythagorean Edge Distance for Young Seal calculated is {minPythagoreanDistance}")
+
+            start_point = best_start
+            end_point = best_end
+            draw.line([start_point, end_point], fill=(255, 0, 0), width=int(10 * scale))
+
+            mid_x = (start_point[0] + end_point[0]) // 2
+            mid_y = (start_point[1] + end_point[1]) // 2
+
+            display_distanceLabel = f"{minPythagoreanDistance:.1f} px"
+            draw.text((mid_x, mid_y - (80 * scale)), display_distanceLabel, fill="black", font=font_main)
+
+
+
+            if minPythagoreanDistance <= distance_threshold:
                 assigned_label = "Pup"
                 pup_Indiv_total += 1
                 pup_total += 1
@@ -764,22 +858,53 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
                 weaner_Indiv_total += 1
                 weaner_total += 1
                 print("classified as weaner")
-            start_point = (ysCenterX, ysCenterY)
-            end_point = (closest_af["x"], closest_af["y"])
 
-            draw.line([start_point, end_point], fill=(255, 0, 0), width=int(10*scale))
+
+
+    #assigned_label = "";
+    #for YSCenter in youngSeal_centers:
+        #ysCenterX = YSCenter["x"]
+        #ysCenterY = YSCenter["y"]
+        #minEuclidianDistance = 9999
+        #closest_af = None
+        #for AFCenter in adultFemale_centers:
+            #afCenterX = AFCenter["x"]
+            #afCenterY = AFCenter["y"]
+            #euclidianDistance = math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2)
+            #if euclidianDistance < minEuclidianDistance:
+                #minEuclidianDistance = euclidianDistance
+                #closest_af = AFCenter
+
+        #if closest_af is not None:
+            #minEuclidianDistance = round(math.sqrt((ysCenterX - afCenterX) ** 2 + (ysCenterY - afCenterY) ** 2), 2)
+            #print(
+                #f"DEBUG: Distance calculated is {minEuclidianDistance} (Type: {type(minEuclidianDistance)}). Threshold is {distance_threshold}")
+            #if minEuclidianDistance <= distance_threshold:
+                #assigned_label = "Pup"
+                #pup_Indiv_total += 1
+                #pup_total += 1
+                #print("classified as pup")
+            #else:
+                #assigned_label = "Weaner"
+                #weaner_Indiv_total += 1
+                #weaner_total += 1
+                #print("classified as weaner")
+            #start_point = (ysCenterX, ysCenterY)
+            #end_point = (closest_af["x"], closest_af["y"])
+
+            #draw.line([start_point, end_point], fill=(255, 0, 0), width=int(10*scale))
 
             #calculating midpoints for text label center over line
-            mid_x = (ysCenterX + closest_af["x"]) // 2
-            mid_y = (ysCenterY + closest_af["y"]) // 2
+            #mid_x = (ysCenterX + closest_af["x"]) // 2
+            #mid_y = (ysCenterY + closest_af["y"]) // 2
 
             #displaying distance label over the line:
-            display_distanceLabel = f"{minEuclidianDistance:.1f} px"
-            draw.text(xy=(mid_x,mid_y-int(80*scale)), text=display_distanceLabel, fill="black", font=font_main)
+            #display_distanceLabel = f"{minEuclidianDistance:.1f} px"
+            #draw.text(xy=(mid_x,mid_y-int(80*scale)), text=display_distanceLabel, fill="black", font=font_main)
     pupAndweanerTotal = pup_Indiv_total + weaner_Indiv_total
-    #totalIndividalExpectedSealCount += pupAndweanerTotal
-    #totalSeals = totalIndividalExpectedSealCount + totalClumpExpectedSealCount
-    totalSeals += pupAndweanerTotal
+    totalIndividalExpectedSealCount += pupAndweanerTotal
+    totalSeals = totalIndividalExpectedSealCount + totalClumpExpectedSealCount
+    #totalSeals += pupAndweanerTotal
 
 
 
@@ -844,7 +969,14 @@ def process_cropped_image(image_path, model, seal_conf_lvl, clump_conf_lvl, over
     # Convert back to PIL Image for return
     #image = Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
     boxed_image = image
-    return base_image, boxed_image, stats_dictAgeClass, seal_metadata, width, height
+    return base_image, boxed_image, stats_dictAgeClass, seal_metadata, clump_metaData, width, height
+
+
+
+
+
+
+
 
 
 
