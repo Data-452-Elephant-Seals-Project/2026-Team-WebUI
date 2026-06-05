@@ -1,6 +1,7 @@
 import base64
 import csv
 import io
+import math
 import os
 import tempfile
 import requests
@@ -82,7 +83,7 @@ HTML_TEMPLATE = """
                 /*margin-bottom: 150px; /*add extra scroll space at the bottom of the page */ 
                 /* margin-top: 50px;  add space in case top of seal cut off*/
                 
-                /*may 8th*/ 
+                
                 position: relative; 
                 /*overflow: auto !important; */
                 overflow-y: scroll !important; 
@@ -114,7 +115,7 @@ HTML_TEMPLATE = """
                 transform-origin: center center;
                 will-change: transform; 
                 
-                /*May 8th 2026 MOD*/ 
+                
                 display: block; 
                 /* width: auto !important; */
                 /*max-width: 100%; */
@@ -154,7 +155,7 @@ HTML_TEMPLATE = """
                 z-index: 0;
                 color: #fff;
             }
-            /*Tara's Code Mod 4/28/2026 */
+            
             .box-overlay{
                 position: absolute; 
                 background-color: transparent !important; 
@@ -171,7 +172,7 @@ HTML_TEMPLATE = """
                 /*ORIGINAL WITH WORKING VERSION*/
                 /*display: block; /*
                 
-                /*may 8th modification*/
+                
                 display: flex !important; 
                 justify-content: center; 
                 
@@ -186,7 +187,7 @@ HTML_TEMPLATE = """
                 z-index: 999999 !important; 
                 pointer-events: all !important; 
             }
-            /*The Tooltip: Tara code mod 4/28/26*/
+            
             div.box-overlay div.tooltip{
                 /* core visibility and layering */ 
                 visibility: hidden; 
@@ -198,7 +199,7 @@ HTML_TEMPLATE = """
                 /*ORIGINAL WITH WORKING VERSION*/
                 /*position: absolute; */
                 
-                /* MAY 8TH MOD */ 
+                
                 position: absolute !important; 
                 
                 /*horizontal lock: centers perfectly over the seal */ 
@@ -307,7 +308,7 @@ HTML_TEMPLATE = """
                 padding-bottom: 40px;
                 background: transparent;
             }
-            /* Tara's Code Mode April 20th */
+            
             .image-preview-container {
                 max-height: 600px; /* prevents image from being too long */
                 overflow-y: scroll !important; /* Forces the scrollbar to be active */
@@ -317,21 +318,21 @@ HTML_TEMPLATE = """
                 z-index: 10;  /* Lifts the container above the carousel's touch layer */
                 background: rgba(0,0,0,0.2);        
             }
-            /* Tara's Code Mode April 20th */
+            
             .image-preview-container img {
                 pointer-events: none;
                 width: 100%;
                 height: auto;
                 display: block; 
             }
-            /* Tara's Code Mode April 20th */
+            
             .upload-card {
                 display: flex; /* Makes the card a flex container */
                 flex-direction: column; /* Vertical stacking */
                 height: auto; /* Let the content define the overall height */
                 max-height: 90vh; /* Stops the card itself from growing off the screen */
             }
-            /* Tara's Code Mode April 20th */
+            
             .controls-footer {
                 display: flex;
                 justify-content: space-between;
@@ -936,7 +937,16 @@ HTML_TEMPLATE = """
 </html>
 """
 
+def format_to_range_string(float_value):
+    """Converts Decimal Seal Expected Count into a clean range string or an expected whole number"""
+    base_int = int(float_value)
 
+    if float_value == base_int:
+        return str(base_int)
+    lower_bound = base_int - 1
+    upper_bound = base_int
+
+    return f"{lower_bound}-{upper_bound}"
 
 
 
@@ -971,7 +981,7 @@ def process():
     rf = Roboflow(api_key=api_key)
     project = rf.workspace().project("elephant-seals-project-mark-1")
 
-    #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT
+
     print("BEACH:", detection_beach)
     print("PARAMS:", params)
     print("PROJECT SLUG:", "elephant-seals-project-mark-1")  # or whatever you use
@@ -980,7 +990,7 @@ def process():
     #equivalent to project.version("14 or 16").model which loads version 14 or 16 of the model depending on the beach
     model = project.version(params["model"]).model #last year
 
-    #Tara Modification 3/3/26 Evening Checking Model Version DEBUG STATEMENT confirming model version
+
     print("USING VERSION:", params.get("model"))
 
     if "image" not in request.files:
@@ -992,7 +1002,7 @@ def process():
 
     image_data_list = []
 
-    #Tara's code mod: intializing seal_metadata
+
     seal_metadata = []
     clump_metaData = []
     width = 0
@@ -1013,14 +1023,21 @@ def process():
             two_prong_thresh=params["two-prong_threshold"]
         )
 
-        #Tara's code modification 3/18/2026
+
         stats["filename"] = file.filename
+
+        formatted_stats = {}
+        for key, value in stats.items():
+            if isinstance(value, str):
+                formatted_stats[key] = value
+            else:
+                formatted_stats[key] = format_to_range_string(value)
 
         # Remove the temp file right away
         os.remove(tmp_path)
 
         #insert stats into table onto website
-        stats_table.insert(0, stats)
+        stats_table.insert(0, formatted_stats)
 
 
 
