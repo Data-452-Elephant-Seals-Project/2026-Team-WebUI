@@ -36,20 +36,19 @@ indiv_evals_transforms = transforms.Compose([
 #Final Optimized Individual Model Age Sex Classification from Team Elephant Seals 2026  - Developed Spring Quarter
 def load_optimized_individual_model():
 
-    #Recreate Daniel Resnet-50 Architecture Schedule
+    #Recreate Resnet-50 Architecture Schedule
     model = models.resnet50(weights=None) #weights=none because we are loading in our own weights
     num_features = model.fc.in_features
 
-    #match daniel exact classification head setup
-    #out_features = 4 if daniel script outputted 4 classes
+    #match exact classification head setup
     model.fc = nn.Linear(num_features, 3)
 
     #Map correct computing device
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = model.to(device)
 
-    #inject daniel trained weight file
-    #copy daniel .pth file into my own folder
+    #inject  trained weight file
+    #copy .pth file into personal folder
     model.load_state_dict(torch.load("individual_classifier_resnet50_augmented.pth", map_location=device))
     model.eval()
 
