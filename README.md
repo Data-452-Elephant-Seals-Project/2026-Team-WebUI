@@ -135,3 +135,31 @@ image_extraction_by_beach.ipynb - This script takes a folder of beach images cat
 
 Augmentation Process: Given the large class imbalances that typically exist within our observed beaches, augmentations to boost training size will have to vary by class to create a balanced training set. By default, if a given class (male only, mother-pup pair, etc.) requires more than 8 augmentations, the first 8 augmentations will be achieved through rotations, and flips, and the remaining augmentations will be carried out through a combination of rotations, flips, saturation jitter, and increasing/decreasing image brightness. 
 
+## Deploying Pipeline onto Server
+
+### Step 1: Clone the Repository
+Open your terminal and pull the project files from the team repository:
+
+Bash
+git clone https://github.com/Data-452-Elephant-Seals-Project/2026-Team-WebUI.git
+cd 2026-Team-WebUI
+
+### Step 2: Build the Docker Image
+Compile the container. This reads the Dockerfile, downloads the CPU-optimized version of PyTorch, and isolates the environment so it won't conflict with any existing Python packages on your machine. (Note: This may take a few minutes the first time it runs).
+
+Bash
+docker build -t elephant-seal-ui .
+
+### Step 3: Run the Application
+Boot up the container and map it to your local network:
+
+Bash
+docker run -p 5000:5000 elephant-seal-ui
+
+Access the Web-UI:
+
+Once the terminal says the server is running, open your web browser (Chrome, Safari, etc.) and go to:
+http://localhost:5000
+
+
+
