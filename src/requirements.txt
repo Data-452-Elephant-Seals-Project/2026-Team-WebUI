@@ -7,3 +7,5 @@ opencv-python
 gunicorn==20.1.0
 joblib==1.4.2
 scikit-learn==1.6.1
+torch
+torchvision

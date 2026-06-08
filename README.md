@@ -98,7 +98,43 @@ Open your browser to **http://localhost:5000** to access the app.
 ## 🖥️ Using the CLI Tool
 
 
-Check out our CLI tool for model building and evaluation: [Elephant Seals CLI Tool](https://github.com/brandonhjkim/elephant-seals-CLI)
+Check out our legacy (2025) CLI tool for model building and evaluation: [Elephant Seals CLI Tool](https://github.com/brandonhjkim/elephant-seals-CLI)
+
+### Overview
+The Command Line Interface (CLI) module allows biologists and researchers to batch-process large directories of aerial beach imagery (mosaics or individual drone shots) without utilizing the graphical Web-UI. 
+
+By leveraging the exact same PyTorch classification and YOLOv11 inference engines as the Web-UI (`src/process.py`), the CLI guarantees consistent mathematical outputs while enabling "headless" execution. This allows users to process thousands of images automatically, generating detailed CSV reports for statistical analysis.
+
+---
+
+### How to Run the CLI
+
+You can run the CLI either inside the isolated Docker container (recommended to avoid dependency conflicts) or directly on your local machine.
+
+#### Option A: Running via Docker (Highly Recommended)
+If you are using the containerized version of this project, you can execute the CLI directly through Docker. This method guarantees that all models and libraries work flawlessly, regardless of your computer's operating system.
+
+1. Ensure your target images are located in a folder inside the main project directory (e.g., create a folder named `my_beach_images/` and put your photos inside).
+2. Open your terminal at the root of the project directory.
+3. Run the following command to mount your local folder and execute the script inside the container:
+   ```bash
+   docker run -it -v $(pwd):/app elephant-seal-ui python src/cli.py
+   
+#### Option B: Running Locally (Native Python)
+
+If you prefer to run the script natively without Docker, you must ensure your local Python environment is configured correctly.
+
+**1. Install Python**
+Ensure you have Python 3.10 or newer installed on your machine.
+
+**2. Open your Terminal**
+Navigate your terminal or command prompt to the root directory of the project.
+
+**3. Install Dependencies**
+Install the exact required dependencies to prevent version conflicts by running:
+```bash
+    pip install -r requirements.txt
+```
 
 ---
 
@@ -160,6 +196,12 @@ Access the Web-UI:
 
 Once the terminal says the server is running, open your web browser (Chrome, Safari, etc.) and go to:
 http://localhost:5000
+
+# For Future Students
+
+1. clone github repository to local machine.
+2. gain access to roboflow project and obtain api key. add this key to your repository in .env file. do not share keys on github.
+2. 
 
 
 

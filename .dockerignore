@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+.git/
+.dataspell/
+.idea/
+miniconda3/
+*.csv
